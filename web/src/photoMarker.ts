@@ -1,5 +1,10 @@
 import type { PlacePhoto } from './placePhotos'
 
+export function photoCardLeft(left: number, anchorWidth: number, cardWidth: number, viewportWidth: number) {
+  const preferred = left + cardWidth > viewportWidth - 8 ? anchorWidth - cardWidth : 0
+  return Math.max(8 - left, Math.min(preferred, viewportWidth - 8 - left - cardWidth))
+}
+
 // 每批覆盖物独立协调；销毁后异步图片回调不能再展开卡片。
 export function createPhotoMarkerGroup() {
   let active: (() => void) | undefined
@@ -46,8 +51,11 @@ export function createPhotoMarkerGroup() {
         const currentImage = image
         image.alt = name
         image.onload = () => {
-          if (dead || image !== currentImage) return
+          if (dead || image !== currentImage || !card) return
           clearTimeout(timer)
+          const anchor = root.getBoundingClientRect()
+          card.style.left = `${photoCardLeft(anchor.left, anchor.width, card.getBoundingClientRect().width,
+            document.documentElement.clientWidth)}px`
           root.classList.add('is-open')
         }
         const fail = () => {
