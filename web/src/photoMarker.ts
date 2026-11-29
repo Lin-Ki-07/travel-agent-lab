@@ -5,6 +5,12 @@ export function photoCardLeft(left: number, anchorWidth: number, cardWidth: numb
   return Math.max(8 - left, Math.min(preferred, viewportWidth - 8 - left - cardWidth))
 }
 
+export function photoCardTop(top: number, anchorHeight: number, cardHeight: number, viewportHeight: number) {
+  const above = anchorHeight + 2 - cardHeight
+  const preferred = top + above < 8 ? 0 : above
+  return Math.max(8 - top, Math.min(preferred, viewportHeight - 8 - top - cardHeight))
+}
+
 // 每批覆盖物独立协调；销毁后异步图片回调不能再展开卡片。
 export function createPhotoMarkerGroup() {
   let active: (() => void) | undefined
@@ -59,9 +65,14 @@ export function createPhotoMarkerGroup() {
           const position = () => {
             if (dead || image !== currentImage || !card) return
             const anchor = root.getBoundingClientRect()
-            const left = `${photoCardLeft(anchor.left, anchor.width, card.getBoundingClientRect().width,
+            const bounds = card.getBoundingClientRect()
+            const left = `${photoCardLeft(anchor.left, anchor.width, bounds.width,
               document.documentElement.clientWidth)}px`
+            const top = `${photoCardTop(anchor.top, anchor.height, bounds.height,
+              document.documentElement.clientHeight)}px`
             if (card.style.left !== left) card.style.left = left
+            if (card.style.top !== top) card.style.top = top
+            if (card.style.bottom !== 'auto') card.style.bottom = 'auto'
             frame = requestAnimationFrame(position)
           }
           position()
