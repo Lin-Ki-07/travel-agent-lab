@@ -4,6 +4,7 @@ import { buildOverlaySpec, clampDayIndex } from './mapModel'
 import type { MapDay, Place } from './types'
 import type { ActivityTarget } from './editIntent'
 import type { PlacePhotoBinding } from './placePhotos'
+import { createPhotoMarkerGroup } from './photoMarker'
 
 interface MapPanelProps {
   // 没有行程时传入空数组：地图仍显示（全国视野），但不绘制标记和路线。
@@ -93,6 +94,7 @@ export default function MapPanel({ days, places = EMPTY_PLACES, photoBindings = 
 
     const spec = buildOverlaySpec(currentDay, places, photoBindings)
     const overlays: unknown[] = []
+    const photoMarkers = createPhotoMarkerGroup()
 
     spec.markers.forEach((marker) => {
       const pin = document.createElement('div')
@@ -107,7 +109,7 @@ export default function MapPanel({ days, places = EMPTY_PLACES, photoBindings = 
         new AMap.Marker({
           position: marker.position,
           title: marker.name,
-          content: pin,
+          content: photoMarkers.create(pin, marker.order, marker.name, marker.photos[0]),
           offset: new AMap.Pixel(-16, -42),
         }),
       )
@@ -146,6 +148,7 @@ export default function MapPanel({ days, places = EMPTY_PLACES, photoBindings = 
       map.add(overlays)
       map.setFitView(overlays, false, [40, 40, 40, 40])
     }
+    return () => photoMarkers.dispose()
   }, [currentDay, status.kind, preview, onSelectCandidate, places, photoBindings])
 
   const overlayMessage =
