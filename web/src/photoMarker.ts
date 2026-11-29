@@ -18,10 +18,13 @@ export function createPhotoMarkerGroup() {
       let card: HTMLElement | undefined
       let image: HTMLImageElement | undefined
       let timer: ReturnType<typeof setTimeout> | undefined
+      let frame: number | undefined
       let dead = false
       let failed = false
       const close = () => {
         clearTimeout(timer)
+        if (frame !== undefined) cancelAnimationFrame(frame)
+        frame = undefined
         if (image) { image.onload = null; image.onerror = null; image.removeAttribute('src') }
         image = undefined
         card?.remove()
@@ -53,9 +56,15 @@ export function createPhotoMarkerGroup() {
         image.onload = () => {
           if (dead || image !== currentImage || !card) return
           clearTimeout(timer)
-          const anchor = root.getBoundingClientRect()
-          card.style.left = `${photoCardLeft(anchor.left, anchor.width, card.getBoundingClientRect().width,
-            document.documentElement.clientWidth)}px`
+          const position = () => {
+            if (dead || image !== currentImage || !card) return
+            const anchor = root.getBoundingClientRect()
+            const left = `${photoCardLeft(anchor.left, anchor.width, card.getBoundingClientRect().width,
+              document.documentElement.clientWidth)}px`
+            if (card.style.left !== left) card.style.left = left
+            frame = requestAnimationFrame(position)
+          }
+          position()
           root.classList.add('is-open')
         }
         const fail = () => {

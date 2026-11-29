@@ -21,6 +21,12 @@ const enter = root => {
 const imageOf = root => root.children[1].children[1].children[0]
 test('悬停才加载，跨标点关闭旧卡，失败和销毁后不再展开', () => {
   const previous = globalThis.document
+  const previousRequest = globalThis.requestAnimationFrame
+  const previousCancel = globalThis.cancelAnimationFrame
+  const frames = new Map()
+  let nextFrame = 0
+  globalThis.requestAnimationFrame = callback => { frames.set(++nextFrame, callback); return nextFrame }
+  globalThis.cancelAnimationFrame = id => frames.delete(id)
   globalThis.document = { createElement: () => new Element(), documentElement: { clientWidth: 1000 } }
   const group = createPhotoMarkerGroup()
   try {
@@ -36,10 +42,24 @@ test('悬停才加载，跨标点关闭旧卡，失败和销毁后不再展开',
     const staleLoad = firstImage.onload
     firstImage.onload()
     assert.ok(first.classes.has('is-open'))
+    const card = first.children[1]
+    card.getBoundingClientRect = () => ({ width: 200 })
+    first.getBoundingClientRect = () => ({ left: 960, width: 32 })
+    const tick = () => {
+      const [id, callback] = frames.entries().next().value
+      frames.delete(id)
+      callback()
+    }
+    tick()
+    assert.equal(card.style.left, '-168px')
+    globalThis.document.documentElement.clientWidth = 980
+    tick()
+    assert.equal(card.style.left, '-188px')
     enter(second)
     assert.equal(first.children.length, 1)
     staleLoad()
     assert.ok(!first.classes.has('is-open'))
+    assert.equal(frames.size, 0)
     imageOf(second).onerror()
     enter(second)
     assert.equal(second.children.length, 1)
@@ -53,6 +73,8 @@ test('悬停才加载，跨标点关闭旧卡，失败和销毁后不再展开',
   } finally {
     group.dispose()
     globalThis.document = previous
+    globalThis.requestAnimationFrame = previousRequest
+    globalThis.cancelAnimationFrame = previousCancel
   }
 })
 
