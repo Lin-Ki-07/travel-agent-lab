@@ -12,6 +12,7 @@ import {
   formatTimeRange,
   formatWeather,
   placeNameById,
+  routeCompletionStatus,
 } from './itineraryFormat'
 
 interface ItineraryViewProps {
@@ -38,6 +39,7 @@ export default function ItineraryView({
 
   return (
     <div className="itinerary">
+      <p className="muted" role="status">{routeCompletionStatus(itinerary)}</p>
       <div className="day-tabs" role="tablist" aria-label="按日查看行程">
         {days.map((day, index) => (
           <button

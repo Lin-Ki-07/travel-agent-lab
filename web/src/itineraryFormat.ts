@@ -39,7 +39,7 @@ export function formatSegmentDuration(segment: TransportSegment): string {
 
 export function formatRouteDetails(segment: TransportSegment): string {
   const route = segment.route
-  if (!route || route.status !== 'ok') return ''
+  if (!route || route.status !== 'ok') return route?.failure_reason ?? ''
   const source = route.source === 'amap' ? '高德' : route.source
   const date = new Date(route.queried_at)
   const timestamp = Number.isNaN(date.getTime()) ? '未知' : new Intl.DateTimeFormat('sv-SE', {
@@ -62,6 +62,14 @@ export function budgetStatus(itinerary: Itinerary): string {
 
 export function describeDay(day: DailyPlan): string {
   return `第 ${day.day_number} 天 · ${day.plan_date}`
+}
+
+export function routeCompletionStatus(itinerary: Itinerary): string {
+  const segments = itinerary.daily_plans.flatMap((day) => day.transport_segments)
+  if (!segments.length) return '行程活动之间无需交通路线'
+  const completed = segments.filter((segment) => segment.route?.status === 'ok').length
+  return completed === segments.length ? `交通路线已完成（${completed} 段）`
+    : `交通路线未完成（${completed}/${segments.length} 段可用）；缺失或失败段不显示连线`
 }
 
 

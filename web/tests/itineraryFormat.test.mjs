@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatTransportMode, formatSegmentDuration, formatRouteDetails } from '../src/itineraryFormat.ts'
+import { formatTransportMode, formatSegmentDuration, formatRouteDetails, routeCompletionStatus } from '../src/itineraryFormat.ts'
 
 const segment = { from_place_id: 'P1', to_place_id: 'P2', mode: '步行', estimated_minutes: 99 }
 const route = {
@@ -16,11 +16,11 @@ test('成功路线按秒取整并显示距离、来源及北京时间', () => {
     '预计 3 分钟 · 约 1.3 公里')
 })
 
-test('失败仅显示不可用，隐藏残留分钟和详细原因', () => {
+test('失败显示不可用及原因，隐藏残留分钟', () => {
   const value = { ...segment, route: { ...route, status: 'failed', distance_meters: null,
     duration_seconds: null, failure_reason: '公交查询缺少可靠城市编码，未查询路线' } }
   assert.equal(formatSegmentDuration(value), '该段路线不可用')
-  assert.equal(formatRouteDetails(value), '')
+  assert.equal(formatRouteDetails(value), '公交查询缺少可靠城市编码，未查询路线')
 })
 
 test('旧行程显示未查询，不展示原估计或伪造来源', () => {
@@ -35,4 +35,13 @@ test('旧行程显示未查询，不展示原估计或伪造来源', () => {
 test('所有行程的旧交通别名统一展示驾车', () => {
   for (const mode of ['打车', '出租车', ' TAXI ', '驾车']) assert.equal(formatTransportMode(mode), '驾车')
   assert.equal(formatTransportMode('公共交通'), '公共交通')
+})
+
+
+test('路线总状态区分全部成功、部分失败、旧数据与无需连接', () => {
+  const status = (segments) => routeCompletionStatus({ daily_plans: [{ transport_segments: segments }] })
+  assert.equal(status([]), '行程活动之间无需交通路线')
+  assert.equal(status([{ ...segment, route }]), '交通路线已完成（1 段）')
+  assert.match(status([segment]), /未完成（0\/1/)
+  assert.match(status([{ ...segment, route }, { ...segment, route: { status: 'failed' } }]), /未完成（1\/2/)
 })

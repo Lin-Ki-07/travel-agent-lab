@@ -50,6 +50,41 @@ class TripRoutesTests(unittest.TestCase):
         self.assertIsNone(segment.estimated_minutes)
         self.assertEqual(segment.route.failure_reason, "超时")
 
+    def test_new_plans_complete_endpoint_codes_before_routes_for_any_destination(self):
+        for city in ("西安", "台州", "其他目的地"):
+            trip = replace(self.trip, request=replace(self.trip.request, destination=city, preferences=[]))
+            calls = []
+            def code(pid):
+                calls.append(('code', pid))
+                return '010'
+            def route(origin, destination, mode, **kwargs):
+                calls.append(('route', mode))
+                self.assertEqual((origin.citycode, destination.citycode), ('010', '010'))
+                return self.route
+            with self.subTest(city=city), patch('core.trip_service.parse_trip_request', return_value=trip.request), patch(
+                    'core.trip_service.gather_trip_sources', return_value=(trip.places, [], '')), patch(
+                    'core.trip_service.generate_itinerary', return_value=trip), patch(
+                    'core.trip_place_completion.query_amap_citycode', side_effect=code), patch(
+                    'core.trip_routes.query_amap_route', side_effect=route):
+                result = plan_trip(object(), {})
+            self.assertEqual([x[0] for x in calls], ['code', 'code', 'route'])
+            self.assertEqual(build_map_days(result)[0]['segments'][0]['kind'], 'route_snapshot')
+            with TemporaryDirectory() as directory:
+                db = Path(directory) / 'trips.db'
+                save_itinerary('new', result, db)
+                self.assertEqual(build_map_days(load_itinerary('new', db)), build_map_days(result))
+
+    def test_new_plan_citycode_failure_stops_before_route_query(self):
+        trip = replace(self.trip, request=replace(self.trip.request, preferences=[]))
+        with patch('core.trip_service.parse_trip_request', return_value=trip.request), patch(
+                'core.trip_service.gather_trip_sources', return_value=(trip.places, [], '')), patch(
+                'core.trip_service.generate_itinerary', return_value=trip), patch(
+                'core.trip_place_completion.query_amap_citycode', side_effect=RuntimeError('模拟故障')), patch(
+                'core.trip_routes.query_amap_route') as query:
+            with self.assertRaisesRegex(RuntimeError, '行程生成未完成'):
+                plan_trip(object(), {})
+        query.assert_not_called()
+
     def test_single_activity_needs_no_query(self):
         day = replace(self.trip.daily_plans[0], activities=self.trip.daily_plans[0].activities[:1], transport_segments=[])
         with patch("core.trip_routes.query_amap_route") as query:
