@@ -1199,6 +1199,10 @@ body {
 @media (max-width: 600px) {
   .workspace-panels { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .workspace-panels > .floating-workspace:first-child { grid-column: 1; grid-row: 1; border-radius: 22px; border: 1px solid #ffffffa0; }
+  .workspace-panels > .floating-workspace:first-child.is-collapsed {
+    border-top-right-radius: 22px;
+    border-bottom-right-radius: 22px;
+  }
   .workspace-panels > .resize-handle { display: none; }
   .details-dock-anchor, .workspace-panels > .details-workspace { grid-column: 1; grid-row: 2; }
   .workspace-panels > .details-workspace { border-radius: 22px; border: 1px solid #ffffffa0; }
