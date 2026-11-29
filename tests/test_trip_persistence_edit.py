@@ -1,4 +1,7 @@
 import unittest
+import json
+import sqlite3
+from dataclasses import replace
 from datetime import date, datetime, time, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -77,6 +80,25 @@ class TripPersistenceEditTests(unittest.TestCase):
         map_day = build_map_days(restored)[0]
         self.assertEqual([stop["place_id"] for stop in map_day["stops"]], ["P2", "P1"])
         self.assertEqual(map_day["line"]["positions"], [[120.1, 30.1], [120.0, 30.0]])
+
+    def test_legacy_missing_route_field_does_not_fake_concurrent_change(self):
+        from core.trip_store import itinerary_fingerprint, update_itinerary_if_unchanged
+        save_itinerary('legacy', self.trip, self.db)
+        with sqlite3.connect(self.db) as connection:
+            data = json.loads(connection.execute('SELECT itinerary_json FROM saved_plans').fetchone()[0])
+            for place in data['places']:
+                place.pop('citycode', None)
+            for day in data['daily_plans']:
+                for segment in day['transport_segments']:
+                    segment.pop('route', None)
+            connection.execute('UPDATE saved_plans SET itinerary_json=?', (json.dumps(data),))
+        connection.close()
+        restored = load_itinerary('legacy', self.db)
+        fingerprint = itinerary_fingerprint(restored)
+        updated = replace(restored, places=[replace(p, citycode='010') for p in restored.places])
+        self.assertTrue(update_itinerary_if_unchanged('legacy', updated, fingerprint, self.db))
+        self.assertFalse(update_itinerary_if_unchanged('legacy', restored, fingerprint, self.db))
+        self.assertEqual(load_itinerary('legacy', self.db), updated)
 
     def test_invalid_edits_leave_saved_record_unchanged(self):
         save_itinerary("plan-1", self.trip, self.db)
