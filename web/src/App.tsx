@@ -27,6 +27,7 @@ import HistoryPanel from './HistoryPanel'
 import PlanResultView from './PlanResultView'
 import PlanDetails from './PlanDetails'
 import MapPanel from './MapPanel'
+import { placePhotoCatalog } from './placePhotoCatalog'
 import NewChatView from './NewChatView'
 import ResizeHandle from './ResizeHandle'
 import FloatingWorkspace from './FloatingWorkspace'
@@ -635,7 +636,7 @@ export default function App() {
   return (
     <div className="map-workspace">
       <div className="workspace-map" aria-label="背景地图">
-        <MapPanel days={selected?.map_days ?? []} places={selected?.itinerary.places} background selectedDayIndex={mapDayIndex}
+        <MapPanel days={selected?.map_days ?? []} places={selected?.itinerary.places} photoBindings={placePhotoCatalog} background selectedDayIndex={mapDayIndex}
           preview={previewTarget ? { target: previewTarget, candidates: previewCandidates, selectedId: activeChoice?.candidateId } : undefined}
           onSelectCandidate={selectPreviewCandidate} />
       </div>
