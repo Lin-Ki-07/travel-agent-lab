@@ -3,10 +3,13 @@ import { loadAmap, readAmapConfig, type AMapMap, type AMapNamespace } from './am
 import { buildOverlaySpec, clampDayIndex } from './mapModel'
 import type { MapDay, Place } from './types'
 import type { ActivityTarget } from './editIntent'
+import type { PlacePhotoBinding } from './placePhotos'
 
 interface MapPanelProps {
   // 没有行程时传入空数组：地图仍显示（全国视野），但不绘制标记和路线。
   days: MapDay[]
+  places?: readonly Place[]
+  photoBindings?: readonly PlacePhotoBinding[]
   background?: boolean
   selectedDayIndex?: number
   onDayIndexChange?: (index: number) => void
@@ -21,8 +24,10 @@ type MapStatus =
   | { kind: 'ready' }
 
 const DEFAULT_CENTER: [number, number] = [104.1, 35.9]
+const EMPTY_PLACES: readonly Place[] = []
+const EMPTY_PHOTO_BINDINGS: readonly PlacePhotoBinding[] = []
 
-export default function MapPanel({ days, preview, onSelectCandidate, background = false, selectedDayIndex, onDayIndexChange }: MapPanelProps) {
+export default function MapPanel({ days, places = EMPTY_PLACES, photoBindings = EMPTY_PHOTO_BINDINGS, preview, onSelectCandidate, background = false, selectedDayIndex, onDayIndexChange }: MapPanelProps) {
   const [dayIndex, setDayIndex] = useState(0)
   // 没有 Key 时直接进入 no-key 状态，不加载脚本，effect 内无需同步 setState。
   const [status, setStatus] = useState<MapStatus>(() =>
@@ -86,7 +91,7 @@ export default function MapPanel({ days, preview, onSelectCandidate, background 
     map.clearMap()
     if (!currentDay) return
 
-    const spec = buildOverlaySpec(currentDay)
+    const spec = buildOverlaySpec(currentDay, places, photoBindings)
     const overlays: unknown[] = []
 
     spec.markers.forEach((marker) => {
@@ -141,7 +146,7 @@ export default function MapPanel({ days, preview, onSelectCandidate, background 
       map.add(overlays)
       map.setFitView(overlays, false, [40, 40, 40, 40])
     }
-  }, [currentDay, status.kind, preview, onSelectCandidate])
+  }, [currentDay, status.kind, preview, onSelectCandidate, places, photoBindings])
 
   const overlayMessage =
     status.kind === 'no-key'
