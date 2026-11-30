@@ -1311,15 +1311,17 @@ body {
 .usage-heading-actions { display: flex; gap: 6px; }
 .usage-heading-actions button:disabled { opacity: .45; cursor: default; }
 
-.receipt-overlay { position: fixed; z-index: 2000; inset: 0; display: grid; place-items: center; padding: 16px; background: #101923c9; overflow-y: auto; }
-.receipt-dialog { width: min(390px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto; color: #233039; background: #e9eef0; border-radius: 22px; padding: 16px 16px 20px; box-shadow: 0 24px 90px #0008; }
+.receipt-overlay { position: fixed; z-index: 2000; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: min(6dvh, 48px) 16px 16px; background: #101923c9; overflow-y: auto; }
+.receipt-dialog { width: min(390px, 100%); max-height: calc(94dvh - 16px); overflow-y: auto; color: #233039; background: #e9eef0; border-radius: 22px; padding: 16px 16px 20px; box-shadow: 0 24px 90px #0008; }
 .receipt-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; font-size: .9rem; }
 .receipt-actions button { background: transparent; color: inherit; border: 0; font-size: 1.6rem; line-height: 1; cursor: pointer; }
 .receipt-printer { position: relative; z-index: 2; width: 100%; height: 76px; border-radius: 17px 17px 10px 10px; background: linear-gradient(175deg, #43515c, #202a33 72%); box-shadow: inset 0 3px 2px #ffffff34, 0 10px 18px #17232b4a; }
 .receipt-printer::before { content: 'TRAVEL AGENT'; position: absolute; top: 15px; left: 18px; color: #d3dee3; font: 700 10px/1 monospace; letter-spacing: .2em; }
-.receipt-printer-light { position: absolute; top: 16px; right: 20px; width: 7px; height: 7px; border-radius: 50%; background: #75d8b0; box-shadow: 0 0 9px #75d8b0; }
+.receipt-printer-light { position: absolute; top: 16px; right: 20px; width: 7px; height: 7px; border-radius: 50%; background: #75d8b0; box-shadow: 0 0 9px #75d8b0; animation: receipt-printing-light 3.4s ease-in-out both; }
 .receipt-printer-slot { position: absolute; left: 7%; right: 7%; bottom: 9px; height: 7px; border-radius: 99px; background: #0d151b; box-shadow: inset 0 2px 3px #0009; }
-.receipt-paper { position: relative; width: 85%; margin: -2px auto 0; transform-origin: top; overflow: hidden; background: #fffdf6; box-shadow: 0 10px 20px #14222b2b; animation: receipt-feed 1.15s steps(13, end) both; }
+.receipt-feed-window { position: relative; width: 85%; height: 0; margin: -2px auto 0; overflow: hidden; }
+.receipt-feed-window.is-feeding { animation: receipt-feed 3.4s steps(28, end) both; }
+.receipt-paper { position: absolute; bottom: 0; left: 0; width: 100%; background: #fffdf6; box-shadow: 0 10px 20px #14222b2b; }
 .receipt-paper-inner { padding: 22px 18px 28px; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .receipt-paper h2 { margin: 4px 0; text-align: center; font: 700 20px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .receipt-mark, .receipt-date, .receipt-footer { text-align: center; }
@@ -1338,6 +1340,7 @@ body {
 .receipt-dialog-footer button { padding: 9px 18px; border: 0; border-radius: 10px; background: #276d77; color: white; font: inherit; cursor: pointer; }
 .receipt-dialog-footer button:hover { background: #18545d; }
 .receipt-dialog button:focus-visible { outline: 2px solid #276d77; outline-offset: 3px; }
-@keyframes receipt-feed { from { max-height: 0; } to { max-height: 900px; } }
-@media (prefers-reduced-motion: reduce) { .receipt-paper { animation: none; } }
-@media print { body * { visibility: hidden !important; } .receipt-paper, .receipt-paper * { visibility: visible !important; } .receipt-paper { position: absolute; left: 50%; top: 0; width: 78mm; max-height: none; transform: translateX(-50%); box-shadow: none; animation: none; } @page { margin: 0; } }
+@keyframes receipt-feed { from { height: 0; } to { height: var(--paper-height); } }
+@keyframes receipt-printing-light { 0%, 12%, 24%, 36%, 48%, 60%, 72%, 84% { opacity: .35; box-shadow: 0 0 2px #75d8b0; } 6%, 18%, 30%, 42%, 54%, 66%, 78%, 90%, 100% { opacity: 1; box-shadow: 0 0 9px #75d8b0; } }
+@media (prefers-reduced-motion: reduce) { .receipt-feed-window.is-feeding { animation: none; height: var(--paper-height); } .receipt-printer-light { animation: none; } }
+@media print { body * { visibility: hidden !important; } .receipt-feed-window, .receipt-paper, .receipt-paper * { visibility: visible !important; } .receipt-feed-window { position: fixed; left: 50%; top: 0; width: 78mm; height: auto !important; overflow: visible; transform: translateX(-50%); animation: none !important; } .receipt-paper { position: static; width: 100%; box-shadow: none; } @page { margin: 0; } }

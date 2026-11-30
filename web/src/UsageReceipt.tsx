@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 interface ReceiptCall {
@@ -23,7 +23,14 @@ const purposeLabels: Record<string, string> = {
 
 export default function UsageReceipt({ usage, createdAt, onClose }: { usage: ReceiptUsage; createdAt: string; onClose: () => void }) {
   const [printed, setPrinted] = useState(false)
+  const [paperHeight, setPaperHeight] = useState(0)
   const closeButton = useRef<HTMLButtonElement>(null)
+  const paper = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    if (!paper.current) return
+    setPaperHeight(paper.current.scrollHeight)
+  }, [usage])
 
   useEffect(() => {
     closeButton.current?.focus()
@@ -43,7 +50,8 @@ export default function UsageReceipt({ usage, createdAt, onClose }: { usage: Rec
         <button ref={closeButton} type="button" onClick={onClose} aria-label="关闭小票">×</button>
       </div>
       <div className="receipt-printer" aria-hidden="true"><div className="receipt-printer-light" /><div className="receipt-printer-slot" /></div>
-      <div className={printed ? 'receipt-paper is-printed' : 'receipt-paper'}>
+      <div className={paperHeight ? 'receipt-feed-window is-feeding' : 'receipt-feed-window'} style={{ '--paper-height': `${paperHeight}px` } as React.CSSProperties}>
+      <div ref={paper} className={printed ? 'receipt-paper is-printed' : 'receipt-paper'}>
         <div className="receipt-paper-inner">
           <div className="receipt-mark">✦ TRAVEL AGENT LAB ✦</div>
           <h2>本次对话用量</h2>
@@ -66,6 +74,7 @@ export default function UsageReceipt({ usage, createdAt, onClose }: { usage: Rec
           <p className="receipt-footer">谢谢你的每一次旅行灵感 ✦</p>
           <p className="receipt-note">这是用量记录，不是付款凭证。费用与积分尚未计算。</p>
         </div>
+      </div>
       </div>
       <div className="receipt-dialog-footer"><button type="button" onClick={() => { setPrinted(true); window.print() }}>打印小票</button></div>
     </div>
