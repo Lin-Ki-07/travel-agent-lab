@@ -196,6 +196,7 @@ def update_itinerary_if_unchanged(
                 place.setdefault("citycode", None)
             for day in data["daily_plans"]:
                 for segment in day["transport_segments"]:
+                    segment.setdefault("route", None)
                     if segment["mode"].strip().lower() in ("打车", "出租车", "taxi"):
                         segment["mode"] = "驾车"
                     if segment.get("route") is not None:

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import { runRouteReplan } from './routeReplan'
+import { runRouteCompletion } from './routeCompletion'
 import {
   createPlan,
   completePlanRoutes,
@@ -26,6 +27,7 @@ import HistoryPanel from './HistoryPanel'
 import PlanResultView from './PlanResultView'
 import PlanDetails from './PlanDetails'
 import MapPanel from './MapPanel'
+import { placePhotoCatalog } from './placePhotoCatalog'
 import NewChatView from './NewChatView'
 import ResizeHandle from './ResizeHandle'
 import FloatingWorkspace from './FloatingWorkspace'
@@ -147,6 +149,13 @@ export default function App() {
 
   const currentChat = chats.find((chat) => chat.id === selectedId)!
   const selected = currentChat.plan
+  const daySelectionKey = `${currentChat.id}:${selected?.plan_id ?? ''}`
+  const [daySelectionOwner, setDaySelectionOwner] = useState(daySelectionKey)
+  // Reset during render so the new itinerary never paints the previous one's day.
+  if (daySelectionOwner !== daySelectionKey) {
+    setDaySelectionOwner(daySelectionKey)
+    setMapDayIndex(0)
+  }
   const isSaved = selected !== null && savedIds.has(selected.plan_id)
   useEffect(() => {
     let cancelled = false
@@ -528,14 +537,22 @@ export default function App() {
     if (!selected || !isSaved || routeOperation.current || completingRoutes || replanningRoutes || savingEdit) return
     routeOperation.current = true
     const chatId = currentChat.id
+    let codesSaved = false
     setCompletingRoutes(true)
     setNotice(null)
     try {
-      const updated = await completePlanRoutes(selected.plan_id)
-      updateChat(chatId, { plan: updated })
-      setNotice({ kind: 'success', text: '交通补全已完成。' })
+      const outcome = await runRouteCompletion(selected.plan_id,
+        completePlanCitycodes, completePlanRoutes, (plan) => {
+          codesSaved = true
+          updateChat(chatId, { plan })
+        })
+      setNotice(outcome === 'missing'
+        ? { kind: 'error', text: '部分地点缺少城市编码，暂未补全交通。' }
+        : { kind: 'success', text: '交通补全已完成。' })
     } catch (error) {
-      setNotice({ kind: 'error', text: errorText(error, '交通补全失败，请重新打开行程。') })
+      setNotice({ kind: 'error', text: codesSaved
+        ? '地点资料已更新，交通补全失败，请重新打开行程。'
+        : errorText(error, '地点资料补齐失败，暂未补全交通。') })
     } finally {
       routeOperation.current = false
       setCompletingRoutes(false)
@@ -619,7 +636,7 @@ export default function App() {
   return (
     <div className="map-workspace">
       <div className="workspace-map" aria-label="背景地图">
-        <MapPanel days={selected?.map_days ?? []} background selectedDayIndex={mapDayIndex}
+        <MapPanel days={selected?.map_days ?? []} places={selected?.itinerary.places} photoBindings={placePhotoCatalog} background selectedDayIndex={mapDayIndex}
           preview={previewTarget ? { target: previewTarget, candidates: previewCandidates, selectedId: activeChoice?.candidateId } : undefined}
           onSelectCandidate={selectPreviewCandidate} />
       </div>
@@ -756,6 +773,7 @@ export default function App() {
         <h2>行程详情</h2>
         {selected ? (
           <PlanDetails key={currentChat.id} plan={selected} notice={notice} isSaved={isSaved}
+            selectedDayIndex={mapDayIndex} onDayIndexChange={setMapDayIndex}
             completingRoutes={completingRoutes} onCompleteRoutes={handleCompleteRoutes}
             replanningRoutes={replanningRoutes} onReplanRoutes={handleReplanRoutes}
             saving={saving} savingEdit={savingEdit || completingRoutes || replanningRoutes} onSave={handleSave} onEditDay={handleEditDay} />

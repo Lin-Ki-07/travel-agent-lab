@@ -11,6 +11,28 @@ const day = { day_number: 1, plan_date: '2026-11-26', stops,
 const segment = { from_order: 1, to_order: 2, kind: 'route_snapshot',
   parts: [{ mode: 'walking', positions: [a, b] }], fallback_positions: [a, b] }
 
+test('照片只关联唯一的行程地点及精确来源ID，不改变标记和路线', () => {
+  const photo = { imageUrl: 'https://example.org/photo.jpg', sourcePageUrl: 'https://example.org/source',
+    author: 'fixture', license: 'fixture license', licenseUrl: 'https://example.org/license' }
+  const place = { source: 'fixture', place_id: 'P0' }
+  const binding = { placeSource: 'fixture', placeId: 'P0', photos: [photo] }
+  const routedDay = { ...day, segments: [segment] }
+  const baseline = buildOverlaySpec(routedDay)
+  const spec = buildOverlaySpec(routedDay, [place], [binding])
+  assert.deepEqual(spec.markers.map(m => m.photos), [[photo], [], []])
+  assert.deepEqual(spec.lines, baseline.lines)
+  assert.equal(spec.label, baseline.label)
+  assert.deepEqual(spec.markers.map(({ photos: _photos, ...marker }) => marker),
+    baseline.markers.map(({ photos: _photos, ...marker }) => marker))
+  for (const [places, bindings] of [
+    [[], [binding]], [[place], []], [[place], [{ ...binding, placeSource: 'other' }]],
+    [[place], [{ ...binding, placeId: 'other' }]], [[place, place], [binding]],
+    [[place], [{ ...binding, photos: [{ ...photo, imageUrl: 'invalid' }] }]],
+  ]) {
+    assert.ok(buildOverlaySpec(routedDay, places, bindings).markers.every(m => m.photos.length === 0))
+  }
+})
+
 test('每个 part 独立绘制并按方式配色，不跨 part 拼接或叠加整天线', () => {
   const parts = ['walking', 'driving', 'transit'].map((mode, i) => ({ mode,
     positions: [[120 + i / 10, 30], [120.05 + i / 10, 30.05]] }))
