@@ -44,6 +44,7 @@ if __name__ == "__main__":
             base_url=llm_config.base_url,
             timeout=llm_config.timeout,
             temperature=llm_config.temperature,
+            provider=llm_config.provider,
         )
 
     agent = ReActAgent(

@@ -28,10 +28,30 @@ from core.trip_store import (
     save_preferences, update_itinerary,
 )
 from core.map_view import build_map_days
+from core.model_usage import request_id, purpose
 
 load_dotenv()
 
 app = FastAPI(title="Travel Agent Lab", version="0.4.0")
+
+
+@app.middleware("http")
+async def model_request_context(request, call_next):
+    identifier = uuid4().hex
+    request_token = request_id.set(identifier)
+    path = request.url.path
+    label = {"/api/plans": "planning", "/api/plans/parse": "requirement_parse",
+             "/api/chat": "conversation"}.get(path, "other")
+    if path.endswith("/edit-draft"):
+        label = "edit_description"
+    purpose_token = purpose.set(label)
+    try:
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = identifier
+        return response
+    finally:
+        purpose.reset(purpose_token)
+        request_id.reset(request_token)
 
 @app.get("/")
 def service_info() -> dict[str, str]:
@@ -53,6 +73,7 @@ def create_llm() -> OpenAICompatibleClient:
         base_url=config.base_url,
         timeout=config.timeout,
         temperature=config.temperature,
+        provider=config.provider,
     )
 
 @app.post("/api/plans")
@@ -109,7 +130,11 @@ def chat(raw_request: dict) -> dict:
     try:
         llm = create_llm()
         if needs_travel_tools(request.text):
-            response = reply_with_travel_tools(create_web_travel_agent(llm), request, itinerary)
+            token = purpose.set("travel_tool_reasoning")
+            try:
+                response = reply_with_travel_tools(create_web_travel_agent(llm), request, itinerary)
+            finally:
+                purpose.reset(token)
         else:
             response = reply_to_chat(ConversationAgent(llm), request, itinerary)
     except (LLMError, RuntimeError) as exc:

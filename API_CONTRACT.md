@@ -338,6 +338,10 @@ RouteSnapshot末尾新增可选failure_kind：no_route表示明确无可用方�
 新增3项含子案例测试，121项后端离线测试及git diff --check通过，覆盖步行/公交字符串与对象混用、独立parts、备选线路不拼接、损坏方案无部分几何泄漏、后续有效候选、道路格式不扩展。测试禁用dotenv并阻断requests/httpx真实HTTP。本次实现未重查真实接口、修改业务数据、重启服务或改Agent/UI；前端检查未重跑。真实解析成功、保存及地图显示仍待后续明确授权验收，v0.8.0未完成。docs追加后比较实际文本并保持忽略，未提交/推送/发布。
 # v0.11.0 Web 确定性工作流补充
 
+模型记录补充：经 Web 中间件处理的响应增加服务端生成的 `X-Request-ID`，不接受客户端伪造归属；业务 JSON 结构不变。模型调用持久化至独立 SQLite model_usage.db，可通过 core.model_usage.list_calls 本地查询，无新增 HTTP 查询接口。每次 generate 独立 call_id，规划修复和 ReAct 多轮分别记录。用途区分 requirement_parse/planning/conversation/travel_tool_reasoning/edit_description，CLI 暂为 cli.unspecified。
+
+记录状态 pending/succeeded/failed 指客户端调用状态，不等于行程校验、保存或扣积分状态；客户端返回文本成功而后续JSON校验失败时，调用仍为 succeeded。网络异常用量可能未知；有响应但无候选答案时仍保留返回用量。进程中断保留 pending，不自动推算消耗。SDK内部自动重试暂按一次generate聚合耗时，不保证逐次物理HTTP尝试可见；计费前须与服务商账单核对。数据库写入失败会抛错：开始记录失败不调用模型，完成记录失败可能已产生消耗，不能安全地自动重试业务。保留 pending 以便后续核对。用户归属、价格版本、积分流水及幂等扣费均未实现。
+
 `POST /api/chat` 在加载行程后、创建模型客户端前，先尝试与 Web 相同的有限编辑地点匹配：明确编辑词之后的地点全名、去后缀简称或至少两字的最长连续片段。唯一活动返回既有 `edit_target`；多个活动（含跨日重复地点）返回 `clarify`；无法匹配或非编辑表达保留原模型分支。不写行程，不改变响应结构；有限匹配不代表通用语义理解。
 
 `POST /api/plans/{plan_id}/edit-draft` 将交通连接和使用原描述的单日结构校验放到模型建议之前；结构无效返回 422，不创建模型客户端。结构通过后才生成描述，再校验最终草案。草案生成仍不写库、不查询路线，确认保存行为不变。

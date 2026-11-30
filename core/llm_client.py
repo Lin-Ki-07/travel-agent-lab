@@ -1,5 +1,7 @@
 from openai import OpenAI, APIError
 from dotenv import load_dotenv
+from time import perf_counter
+from core.model_usage import start_call, finish_call
 
 from core.message import Message
 from core.exceptions import LLMError
@@ -17,8 +19,10 @@ class OpenAICompatibleClient:
         base_url: str,
         timeout: float = 60.0,
         temperature: float = 0.7,
+        provider: str = "unknown",
     ):
         self.model = model
+        self.provider = provider
         self.temperature = temperature
         self.client = OpenAI(
             api_key=api_key,
@@ -33,7 +37,11 @@ class OpenAICompatibleClient:
     ) -> str:
         """使用结构化消息调用 LLM。"""
         print("正在调用大语言模型...")
-
+        call_id = start_call(self.provider, self.model)
+        started = perf_counter()
+        response = None
+        status = "failed"
+        error_type = None
         try:
             api_messages = [
                 {
@@ -69,9 +77,16 @@ class OpenAICompatibleClient:
                 raise LLMError("模型返回了空内容")
 
             print("大语言模型响应成功。")
+            status = "succeeded"
             return answer
 
         except APIError as exc:
+            error_type = type(exc).__name__
             raise LLMError(
                     f"模型请求失败: {exc}"
                 ) from exc
+        except Exception as exc:
+            error_type = type(exc).__name__
+            raise
+        finally:
+            finish_call(call_id, (perf_counter() - started) * 1000, status, response, error_type)
