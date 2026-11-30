@@ -1209,3 +1209,48 @@ body {
   .workspace-panels > .details-workspace { border-radius: 22px; border: 1px solid #ffffffa0; }
   :root[data-theme='dark'] .workspace-panels > .floating-workspace { border-color: #ffffff24; }
 }
+
+
+/* 行程详情：保留原操作与数据，按日期浏览活动时间线。 */
+.trip-details-header h2 { margin: 0 0 6px; font-size: 1.15rem; line-height: 1.45; }
+.trip-details-header > p { margin: 0 0 14px; font-size: .85rem; }
+.plan-details .plan-toolbar { align-items: center; gap: 8px; margin-bottom: 16px; }
+.plan-details .plan-toolbar p { margin: 0; font-size: .8rem; }
+.plan-details .plan-toolbar button { margin-left: auto; }
+.plan-details .itinerary > [role="status"] { font-size: .8rem; margin: 8px 0 14px; }
+.plan-details .day-tabs { gap: 8px; margin-bottom: 18px; }
+.plan-details .day-tab { padding: 7px 13px; border-color: transparent; background: #eef2f7; color: #42546a; }
+.plan-details .day-tab.active { background: #e6efff; color: #225fc0; }
+.plan-details .day-card { border: 0; padding: 0; background: transparent; box-shadow: none; }
+.plan-details .day-card > h3 { margin: 0 0 12px; font-size: 1rem; line-height: 1.5; }
+.plan-details .day-weather { margin: 0 0 16px; padding: 12px 14px; border-radius: 12px; background: #f1f5fa; color: #526278; font-size: .85rem; line-height: 1.6; }
+.plan-details .activity-list { list-style: none; padding: 0; margin: 20px 0; counter-reset: none; }
+.plan-details .activity-list > li { position: relative; padding: 0 0 22px 38px; margin: 0; min-width: 0; }
+.plan-details .activity-list > li:not(:last-child)::before { content: ''; position: absolute; left: 13px; top: 28px; bottom: 0; width: 1px; background: #dce5f1; }
+.activity-number { position: absolute; left: 0; top: 0; width: 27px; height: 27px; display: grid; place-items: center; border-radius: 50%; background: #eaf1ff; color: #316ed4; font-size: .75rem; }
+.plan-details .activity-time { margin-bottom: 7px; color: #738198; opacity: 1; font-size: .8rem; }
+.plan-details .activity-list strong { font-size: 1rem; line-height: 1.5; }
+.plan-details .activity-description { margin: 7px 0 0; color: #65748a; font-size: .85rem; line-height: 1.7; }
+.plan-details .transport { padding: 14px; border-radius: 12px; background: #f1f5fa; }
+.plan-details .transport h4 { margin: 0 0 10px; }
+.plan-details .transport button { margin: 0 6px 8px 0; }
+.plan-details .transport ul { list-style: none; padding: 0; margin: 0; }
+.plan-details .transport li { padding: 10px 0; border-bottom: 1px solid #dce5f1; line-height: 1.65; }
+.plan-details .transport li:last-child { border-bottom: 0; }
+.plan-details .transport .muted { font-size: .78rem; }
+.plan-details .evidence-card { margin-top: 22px; border: 0; border-top: 1px solid #dce5f1; border-radius: 0; padding: 16px 0 0; background: transparent; }
+:root[data-theme='dark'] .plan-details .day-tab { background: #ffffff0d; color: #c8d4e6; }
+:root[data-theme='dark'] .plan-details .day-tab.active { background: #30579066; color: #b5d0ff; }
+:root[data-theme='dark'] .plan-details .day-weather,
+:root[data-theme='dark'] .plan-details .transport { background: #ffffff08; color: #c2ccda; }
+:root[data-theme='dark'] .activity-number { background: #30579055; color: #b5d0ff; }
+:root[data-theme='dark'] .plan-details .activity-description,
+:root[data-theme='dark'] .plan-details .activity-time { color: #abb9cc; }
+:root[data-theme='dark'] .plan-details .activity-list > li::before { background: #ffffff20; }
+:root[data-theme='dark'] .plan-details .transport li,
+:root[data-theme='dark'] .plan-details .evidence-card { border-color: #ffffff20; }
+@media (max-width: 600px) {
+  .trip-details-header h2 { font-size: 1.05rem; }
+  .plan-details .activity-list > li { padding-left: 34px; }
+  .plan-details .transport { padding: 11px; }
+}

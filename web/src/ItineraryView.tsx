@@ -58,9 +58,8 @@ export default function ItineraryView({
       {selectedDay && (
         <section className="card day-card" key={selectedDay.day_number}>
           <h3>{describeDay(selectedDay)}</h3>
-          <p className="muted">
-            天气快照：{formatWeather(selectedDay.weather)}
-            （来源：{selectedDay.weather.source}；查询时间：{selectedDay.weather.queried_at}）
+          <p className="day-weather">
+            {formatWeather(selectedDay.weather)}
           </p>
           {editable && (
             <button
@@ -86,10 +85,11 @@ export default function ItineraryView({
           <ol className="activity-list">
             {selectedDay.activities.map((activity, index) => (
               <li key={`${activity.place_id}-${index}`}>
+                <span className="activity-number" aria-hidden="true">{index + 1}</span>
                 <div className="activity-time">{formatTimeRange(activity)}</div>
                 <div>
                   <strong>{placeNameById(places, activity.place_id)}</strong>
-                  <div>{activity.description}</div>
+                  <p className="activity-description">{activity.description}</p>
                 </div>
               </li>
             ))}

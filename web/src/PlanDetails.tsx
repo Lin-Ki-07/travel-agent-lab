@@ -21,6 +21,10 @@ export interface PlanDetailsProps {
 export default function PlanDetails({ plan, notice, isSaved, saving, savingEdit, onSave, onEditDay, completingRoutes, onCompleteRoutes, replanningRoutes, onReplanRoutes, selectedDayIndex, onDayIndexChange }: PlanDetailsProps) {
   return (
     <div className="plan-details">
+            <header className="trip-details-header">
+              <h2>{plan.itinerary.request.destination} · 旅行计划</h2>
+              <p className="muted">{plan.itinerary.request.start_date} · {plan.itinerary.request.days} 天 · {plan.itinerary.request.travelers} 人</p>
+            </header>
             {notice && (
               <div
                 className={notice.kind === 'error' ? 'banner banner-error' : 'banner banner-success'}
