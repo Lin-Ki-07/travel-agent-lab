@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatTransportMode, formatSegmentDuration, formatRouteDetails, routeCompletionStatus } from '../src/itineraryFormat.ts'
+import { formatTransportMode, formatSegmentDuration, formatRouteDetails, routeCompletionStatus, formatWeather } from '../src/itineraryFormat.ts'
 
 const segment = { from_place_id: 'P1', to_place_id: 'P2', mode: '步行', estimated_minutes: 99 }
 const route = {
@@ -44,4 +44,14 @@ test('路线总状态区分全部成功、部分失败、旧数据与无需连�
   assert.equal(status([{ ...segment, route }]), '交通路线已完成（1 段）')
   assert.match(status([segment]), /未完成（0\/1/)
   assert.match(status([{ ...segment, route }, { ...segment, route: { status: 'failed' } }]), /未完成（1\/2/)
+})
+
+
+test('天气展示去掉时段前缀并转换中文，未知英文不猜测', () => {
+  const weather = { available: true, min_temp_c: 2, max_temp_c: 13 }
+  assert.equal(formatWeather({ ...weather, condition: '0 时段预报：Clear' }), '晴，2°C ～ 13°C')
+  assert.equal(formatWeather({ ...weather, condition: 'Light rain' }), '小雨，2°C ～ 13°C')
+  assert.equal(formatWeather({ ...weather, condition: '晴' }), '晴，2°C ～ 13°C')
+  assert.equal(formatWeather({ ...weather, condition: 'Unrecognized weather' }), '天气状况未知，2°C ～ 13°C')
+  assert.equal(formatWeather({ available: false }), '暂无可用预报')
 })

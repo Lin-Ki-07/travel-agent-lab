@@ -17,7 +17,22 @@ export function placeNameById(places: Place[], placeId: string): string {
 
 export function formatWeather(weather: WeatherSnapshot): string {
   if (!weather.available) return '暂无可用预报'
-  return `${weather.condition ?? '—'}，${weather.min_temp_c}°C ～ ${weather.max_temp_c}°C`
+  const raw = (weather.condition ?? '').replace(/^\d+\s*时段预报[：:]\s*/, '').trim()
+  const translations: Record<string, string> = {
+    clear: '晴', sunny: '晴', 'partly cloudy': '多云', cloudy: '多云', overcast: '阴',
+    mist: '薄雾', fog: '雾', 'freezing fog': '冻雾',
+    'light rain': '小雨', 'moderate rain': '中雨', 'heavy rain': '大雨',
+    'light drizzle': '毛毛雨', drizzle: '毛毛雨', 'patchy rain possible': '局部可能有雨',
+    'patchy rain nearby': '附近局部有雨', 'light rain shower': '小阵雨',
+    'moderate or heavy rain shower': '中到大阵雨', 'torrential rain shower': '暴雨',
+    'light snow': '小雪', 'moderate snow': '中雪', 'heavy snow': '大雪',
+    'patchy snow possible': '局部可能有雪', blizzard: '暴风雪',
+    'light sleet': '小雨夹雪', 'moderate or heavy sleet': '中到大雨夹雪',
+    'thundery outbreaks possible': '可能有雷雨', 'thundery outbreaks in nearby': '附近可能有雷雨',
+    'patchy light rain with thunder': '局部小雷雨', 'moderate or heavy rain with thunder': '中到大雷雨',
+  }
+  const condition = translations[raw.toLowerCase()] ?? (/[a-z]/i.test(raw) ? '天气状况未知' : raw || '天气状况未知')
+  return `${condition}，${weather.min_temp_c}°C ～ ${weather.max_temp_c}°C`
 }
 
 export function formatCost(cost: number | null): string {

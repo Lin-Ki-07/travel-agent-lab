@@ -39,7 +39,8 @@ export default function ItineraryView({
 
   return (
     <div className="itinerary">
-      <p className="muted" role="status">{routeCompletionStatus(itinerary)}</p>
+      {days.some(day => day.transport_segments.some(segment => segment.route?.status !== 'ok')) &&
+        <p className="muted" role="status">{routeCompletionStatus(itinerary)}</p>}
       <div className="day-tabs" role="tablist" aria-label="按日查看行程">
         {days.map((day, index) => (
           <button
@@ -59,7 +60,7 @@ export default function ItineraryView({
         <section className="card day-card" key={selectedDay.day_number}>
           <h3>{describeDay(selectedDay)}</h3>
           <p className="day-weather">
-            {formatWeather(selectedDay.weather)}
+            当日天气：{formatWeather(selectedDay.weather)}
           </p>
           {editable && (
             <button
@@ -109,7 +110,7 @@ export default function ItineraryView({
                   <li key={index}>
                     {placeNameById(places, segment.from_place_id)} → {placeNameById(places, segment.to_place_id)}
                     ：{formatTransportMode(segment.mode)}，{formatSegmentDuration(segment)}
-                    {formatRouteDetails(segment) && <div className="muted">{formatRouteDetails(segment)}</div>}
+                    {segment.route?.status === 'failed' && formatRouteDetails(segment) && <div className="muted">{formatRouteDetails(segment)}</div>}
                   </li>
                 ))}
               </ul>

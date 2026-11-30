@@ -1254,3 +1254,22 @@ body {
   .plan-details .activity-list > li { padding-left: 34px; }
   .plan-details .transport { padding: 11px; }
 }
+
+/* 详情操作按钮与日期导航保持同一视觉语言。 */
+.plan-details .day-card > button,
+.plan-details .transport > button {
+  appearance: none; padding: 7px 12px; border: 1px solid #d4e0f0;
+  border-radius: 9px; background: #f4f7fc; color: #355b8d;
+  font: inherit; font-size: .8rem; line-height: 1.4; cursor: pointer;
+  transition: background 120ms, border-color 120ms;
+}
+.plan-details .day-card > button:hover:not(:disabled),
+.plan-details .transport > button:hover:not(:disabled) { background: #e6efff; border-color: #9ebde8; }
+.plan-details .day-card > button:focus-visible,
+.plan-details .transport > button:focus-visible { outline: 2px solid #2a71d3; outline-offset: 3px; }
+.plan-details .day-card > button:disabled,
+.plan-details .transport > button:disabled { opacity: .5; cursor: not-allowed; }
+:root[data-theme='dark'] .plan-details .day-card > button,
+:root[data-theme='dark'] .plan-details .transport > button { background: #ffffff0a; border-color: #ffffff26; color: #bed5fa; }
+:root[data-theme='dark'] .plan-details .day-card > button:hover:not(:disabled),
+:root[data-theme='dark'] .plan-details .transport > button:hover:not(:disabled) { background: #30579055; border-color: #6994d4; }

@@ -34,9 +34,7 @@ export default function PlanDetails({ plan, notice, isSaved, saving, savingEdit,
               </div>
             )}
             <div className="plan-toolbar">
-              <p className="muted">
-                {isSaved ? '已保存' : '未保存，刷新页面后无法重新打开'}
-              </p>
+              {!isSaved && <p className="muted">未保存，刷新页面后无法重新打开</p>}
               <button type="button" onClick={onSave} disabled={saving || isSaved}>
                 {isSaved ? '已保存' : saving ? '保存中…' : '保存当前行程'}
               </button>
