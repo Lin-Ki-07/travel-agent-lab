@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import UsageReceipt from './UsageReceipt'
 
 interface Call {
   call_id: string; request_id: string; purpose: string; requested_model: string
@@ -19,6 +20,7 @@ export default function UsagePanel({ conversationId, busy }: { conversationId: s
   const [usage, setUsage] = useState<Usage | null>(null)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const [receiptAt, setReceiptAt] = useState<string | null>(null)
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
@@ -41,7 +43,7 @@ export default function UsagePanel({ conversationId, busy }: { conversationId: s
       <svg className={open ? 'usage-chevron is-open' : 'usage-chevron'} width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
     </button></div>
     {open && <div className="usage-content">
-      <div className="usage-heading"><strong>当前对话用量</strong><button type="button" onClick={() => setRefresh(value => value + 1)}>刷新</button></div>
+      <div className="usage-heading"><strong>当前对话用量</strong><div className="usage-heading-actions"><button type="button" onClick={() => setRefresh(value => value + 1)}>刷新</button><button type="button" onClick={() => setReceiptAt(new Date().toLocaleString('zh-CN'))} disabled={!usage || Boolean(error)}>打印小票</button></div></div>
       {error ? <p role="alert">{error}</p> : !usage ? <p>读取中…</p> : <>
         <p>输入 {tokens(usage.summary.input_tokens)} · 输出 {tokens(usage.summary.output_tokens)} Token · {usage.summary.calls} 次调用</p>
         {usage.summary.unknown_calls > 0 && <p>部分用量未知，以上仅合计已知用量。</p>}
@@ -57,5 +59,6 @@ export default function UsagePanel({ conversationId, busy }: { conversationId: s
         {usage.truncated && <p>累计包含全部记录，明细仅显示最近 100 次调用。</p>}
       </>}
     </div>}
+    {receiptAt && usage && <UsageReceipt usage={usage} createdAt={receiptAt} onClose={() => setReceiptAt(null)} />}
   </section>
 }
