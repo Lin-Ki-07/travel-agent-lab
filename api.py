@@ -12,6 +12,7 @@ from agents.travel_tools import create_web_travel_agent
 from core.chat_contract import ChatRequest, EditDraft
 from core.chat_service import needs_travel_tools, reply_to_chat, reply_with_travel_tools
 from core.edit_draft_service import confirm_edit_draft, generate_edit_draft
+from core.edit_target import resolve_edit_target
 from core.config import LLMConfig
 from core.exceptions import LLMError
 from core.trip_edit import edit_day
@@ -99,6 +100,11 @@ def chat(raw_request: dict) -> dict:
         itinerary = load_itinerary(request.plan_id) or generated_plans.get(request.plan_id)
         if itinerary is None:
             raise HTTPException(status_code=404, detail="行程不存在")
+
+    if itinerary is not None:
+        resolved = resolve_edit_target(request.text, itinerary)
+        if resolved is not None:
+            return resolved.model_dump(mode="json")
 
     try:
         llm = create_llm()

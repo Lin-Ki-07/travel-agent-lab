@@ -16,6 +16,22 @@ from tests.test_chat_service import FakeLLM, sample_itinerary
 
 
 class EditDraftServiceTests(unittest.TestCase):
+    def test_missing_connection_rejected_before_model(self):
+        broken = replace(self.trip, daily_plans=[replace(self.trip.daily_plans[0], transport_segments=[])])
+        with (
+            patch("api.load_itinerary", return_value=broken),
+            patch("api.create_llm") as create,
+            patch("core.trip_routes.query_amap_route") as query,
+            patch("api.save_itinerary") as save,
+        ):
+            with self.assertRaises(HTTPException) as caught:
+                api.create_edit_draft("plan-1", self.request)
+            self.assertEqual(caught.exception.status_code, 422)
+            self.assertIn("交通连接不完整", str(caught.exception.detail))
+            create.assert_not_called()
+            query.assert_not_called()
+            save.assert_not_called()
+
     def setUp(self):
         trip = sample_itinerary()
         day = replace(trip.daily_plans[0], activities=[

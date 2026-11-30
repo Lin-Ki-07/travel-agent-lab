@@ -40,6 +40,40 @@ def sample_itinerary():
 
 
 class ChatServiceTests(unittest.TestCase):
+    def test_deterministic_targets_skip_model_and_writes(self):
+        trip = sample_itinerary()
+        repeated = replace(trip, request=replace(trip.request, days=2),
+            daily_plans=[trip.daily_plans[0], replace(trip.daily_plans[0],
+                day_number=2, plan_date=date(2026, 11, 25),
+                weather=replace(trip.daily_plans[0].weather, forecast_date=date(2026, 11, 25)))])
+        for text, itinerary, expected in (
+            ("不想去合胜广场", trip, "edit_target"),
+            ("不想去合胜", trip, "edit_target"),
+            ("替换合胜", repeated, "clarify"),
+        ):
+            with (
+                self.subTest(text=text, expected=expected),
+                patch("api.load_itinerary", return_value=itinerary),
+                patch("api.create_llm") as create,
+                patch("api.update_itinerary") as update,
+                patch("api.save_itinerary") as save,
+            ):
+                result = api.chat({"text": text, "plan_id": "saved"})
+                self.assertEqual(result["kind"], expected)
+                if expected == "edit_target":
+                    self.assertEqual(result["target"], {"day_number": 1, "activity_index": 0, "place_id": "P1"})
+                create.assert_not_called()
+                update.assert_not_called()
+                save.assert_not_called()
+
+    def test_unmatched_edit_still_uses_model(self):
+        with (
+            patch("api.load_itinerary", return_value=sample_itinerary()),
+            patch("api.create_llm", return_value=FakeLLM('{"kind":"clarify","message":"请说明地点"}')) as create,
+        ):
+            self.assertEqual(api.chat({"text": "换掉未知地点", "plan_id": "saved"})["kind"], "clarify")
+            create.assert_called_once()
+
     def test_tool_routing_keeps_edit_requests_on_conversation_path(self):
         from core.chat_service import needs_travel_tools
 

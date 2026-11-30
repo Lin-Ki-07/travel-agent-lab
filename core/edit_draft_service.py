@@ -45,12 +45,10 @@ def generate_edit_draft(
         f"前一地点：{places[before.place_id].name if before else '无'}；"
         f"后一地点：{places[after.place_id].name if after else '无'}"
     )
-    suggestion = agent_factory().suggest(context)
-
     activities = [
         DraftActivity(
             place_id=candidate_place_id if index == activity_index else activity.place_id,
-            description=suggestion.description if index == activity_index else activity.description,
+            description=activity.description,
             start_time=activity.start_time.strftime("%H:%M"),
             end_time=activity.end_time.strftime("%H:%M"),
         )
@@ -72,6 +70,15 @@ def generate_edit_draft(
             from_place_id=start, to_place_id=end, mode=mode, estimated_minutes=minutes,
         ))
 
+    edit_day(itinerary, day_number, {
+        "activities": [item.model_dump() for item in activities],
+        "transport_segments": [item.model_dump() for item in transports],
+    })
+    # 先验证不依赖模型的结构，坏连接/时间等不消耗模型调用。
+    suggestion = agent_factory().suggest(context)
+    activities[activity_index] = activities[activity_index].model_copy(
+        update={"description": suggestion.description},
+    )
     edit_day(itinerary, day_number, {
         "activities": [item.model_dump() for item in activities],
         "transport_segments": [item.model_dump() for item in transports],
