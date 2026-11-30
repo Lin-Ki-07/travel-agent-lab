@@ -12,6 +12,7 @@ from uuid import uuid4
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "model_usage.db"
 request_id: ContextVar[str | None] = ContextVar("model_request_id", default=None)
 purpose: ContextVar[str] = ContextVar("model_purpose", default="cli.unspecified")
+conversation_id: ContextVar[str | None] = ContextVar("model_conversation_id", default=None)
 
 
 def _connect(path):
@@ -25,6 +26,13 @@ def _connect(path):
         output_tokens INTEGER, total_tokens INTEGER, usage_details TEXT
     )""")
     db.execute("CREATE INDEX IF NOT EXISTS model_calls_request ON model_calls(request_id)")
+    if "conversation_id" not in {row[1] for row in db.execute("PRAGMA table_info(model_calls)")}:
+        try:
+            db.execute("ALTER TABLE model_calls ADD COLUMN conversation_id TEXT")
+        except sqlite3.OperationalError:
+            if "conversation_id" not in {row[1] for row in db.execute("PRAGMA table_info(model_calls)")}:
+                raise
+    db.execute("CREATE INDEX IF NOT EXISTS model_calls_conversation ON model_calls(conversation_id)")
     return db
 
 
@@ -32,9 +40,9 @@ def start_call(provider, model, db_path=None):
     call_id = uuid4().hex
     with closing(_connect(db_path or DB_PATH)) as db, db:
         db.execute("""INSERT INTO model_calls
-            (call_id,request_id,purpose,provider,requested_model,started_at,status)
-            VALUES (?,?,?,?,?,?,?)""", (call_id, request_id.get() or uuid4().hex,
-            purpose.get(), provider, model, datetime.now(timezone.utc).isoformat(), "pending"))
+            (call_id,request_id,purpose,provider,requested_model,started_at,status,conversation_id)
+            VALUES (?,?,?,?,?,?,?,?)""", (call_id, request_id.get() or uuid4().hex,
+            purpose.get(), provider, model, datetime.now(timezone.utc).isoformat(), "pending", conversation_id.get()))
     return call_id
 
 
@@ -72,3 +80,19 @@ def list_calls(request=None, limit=100, db_path=None):
     for item in result:
         item["usage_details"] = json.loads(item["usage_details"]) if item["usage_details"] else None
     return result
+
+
+def conversation_usage(identifier, db_path=None):
+    with closing(_connect(db_path or DB_PATH)) as db:
+        db.row_factory = sqlite3.Row
+        summary = dict(db.execute("""SELECT COUNT(*) AS calls,
+            COALESCE(SUM(input_tokens),0) AS input_tokens,
+            COALESCE(SUM(output_tokens),0) AS output_tokens,
+            COALESCE(SUM(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL THEN 1 ELSE 0 END),0) AS unknown_calls
+            FROM model_calls WHERE conversation_id=?""", (identifier,)).fetchone())
+        rows = db.execute("SELECT * FROM model_calls WHERE conversation_id=? ORDER BY started_at DESC,call_id DESC LIMIT 100",
+                          (identifier,)).fetchall()
+    calls = [dict(row) for row in rows]
+    for item in calls:
+        item["usage_details"] = json.loads(item["usage_details"]) if item["usage_details"] else None
+    return {"summary": summary, "calls": calls, "truncated": summary["calls"] > len(calls)}

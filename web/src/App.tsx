@@ -23,6 +23,7 @@ import {
   type SavedPlanSummary,
 } from './api'
 import ChatComposer from './ChatComposer'
+import UsagePanel from './UsagePanel'
 import HistoryPanel from './HistoryPanel'
 import PlanResultView from './PlanResultView'
 import PlanDetails from './PlanDetails'
@@ -369,7 +370,7 @@ export default function App() {
     confirmingPlans.current.add(chat.plan.plan_id)
     patchActivityChoice(chatId, messageIndex, { busy: true, feedback: '' })
     try {
-      const result = await createEditDraft(chat.plan.plan_id, choice.target, choice.candidateId)
+      const result = await createEditDraft(chat.plan.plan_id, choice.target, choice.candidateId, chatId)
       if (result.draft.candidate_place_id !== choice.candidateId || result.draft.original_place_id !== choice.target.placeId) {
         throw new Error('替换内容与当前选择不一致，请重试。')
       }
@@ -446,7 +447,7 @@ export default function App() {
       sendingChats.current.add(chatId)
       updateChat(chatId, { parsing: true })
       try {
-        const result = await sendChat(text, selected.plan_id, history)
+        const result = await sendChat(text, selected.plan_id, history, '', chatId)
         if (result.kind === 'edit_target' && result.target) {
           const day = selected.itinerary.daily_plans.find((item) => item.day_number === result.target!.day_number)
           const activity = day?.activities[result.target.activity_index]
@@ -479,7 +480,7 @@ export default function App() {
     sendingChats.current.add(chatId)
     updateChat(chatId, { parsing: true })
     try {
-      const result = await parseRequest(text)
+      const result = await parseRequest(text, '', chatId)
       const merged = mergeParsedFields(currentChat.prefill, result.fields)
       const missing = missingTripFields(merged)
       const issues = Object.values(validateTripForm(merged))
@@ -492,7 +493,7 @@ export default function App() {
       } else {
         appendMessages(chatId, [{ role: 'assistant', text: '信息已齐全，正在生成行程…', pending: true }])
         updateChat(chatId, { generation: 'loading', generationError: '' })
-        const plan = await createPlan(toRequestBody(merged))
+        const plan = await createPlan(toRequestBody(merged), '', chatId)
         removePendingMessage(chatId)
         handleGenerated(chatId, plan)
       }
@@ -678,6 +679,7 @@ export default function App() {
 
       <main className="pane chat-pane" aria-label="对话">
         <div className="chat-scroll">
+          <UsagePanel key={currentChat.id} conversationId={currentChat.id} busy={currentChat.parsing || currentChat.generation === 'loading'} />
           {notice && !selected && (
             <div
               className={notice.kind === 'error' ? 'banner banner-error' : 'banner banner-success'}
@@ -690,6 +692,7 @@ export default function App() {
           {chats.filter((chat) => !chat.plan).map((chat) => (
             <div key={chat.id} hidden={chat.id !== selectedId}>
               <NewChatView
+                conversationId={chat.id}
                 defaultPreferences={defaultPreferences}
                 preferencesLoaded={preferencesLoaded}
                 formOpen={chat.formOpen}

@@ -4,6 +4,7 @@ import TripForm from './TripForm'
 import type { TripFormValues } from './tripRequest'
 
 interface NewChatViewProps {
+  conversationId: string
   defaultPreferences: string[]
   preferencesLoaded: boolean
   formOpen: boolean
@@ -17,6 +18,7 @@ interface NewChatViewProps {
 
 // “新聊天”内容区：欢迎语和表单入口共用一张卡片。输入框由上层提供。
 export default function NewChatView({
+  conversationId,
   defaultPreferences,
   preferencesLoaded,
   formOpen,
@@ -58,6 +60,7 @@ export default function NewChatView({
             关闭
           </button>
           <TripForm
+            conversationId={conversationId}
             key={formKey}
             initialValues={prefill ?? undefined}
             defaultPreferences={defaultPreferences}

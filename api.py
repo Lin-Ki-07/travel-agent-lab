@@ -28,7 +28,7 @@ from core.trip_store import (
     save_preferences, update_itinerary,
 )
 from core.map_view import build_map_days
-from core.model_usage import request_id, purpose
+from core.model_usage import request_id, purpose, conversation_id, conversation_usage
 
 load_dotenv()
 
@@ -39,6 +39,16 @@ app = FastAPI(title="Travel Agent Lab", version="0.4.0")
 async def model_request_context(request, call_next):
     identifier = uuid4().hex
     request_token = request_id.set(identifier)
+    chat_identifier = request.headers.get("X-Conversation-ID") if hasattr(request, "headers") else None
+    if chat_identifier is not None:
+        try:
+            from uuid import UUID
+            chat_identifier = str(UUID(chat_identifier))
+        except ValueError:
+            from fastapi.responses import JSONResponse
+            request_id.reset(request_token)
+            return JSONResponse(status_code=422, content={"detail": "对话ID必须为UUID"})
+    conversation_token = conversation_id.set(chat_identifier)
     path = request.url.path
     label = {"/api/plans": "planning", "/api/plans/parse": "requirement_parse",
              "/api/chat": "conversation"}.get(path, "other")
@@ -51,7 +61,18 @@ async def model_request_context(request, call_next):
         return response
     finally:
         purpose.reset(purpose_token)
+        conversation_id.reset(conversation_token)
         request_id.reset(request_token)
+
+
+@app.get("/api/usage/conversations/{identifier}")
+def get_conversation_usage(identifier: str):
+    from uuid import UUID
+    try:
+        identifier = str(UUID(identifier))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="对话ID必须为UUID") from None
+    return conversation_usage(identifier)
 
 @app.get("/")
 def service_info() -> dict[str, str]:

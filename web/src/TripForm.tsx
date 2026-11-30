@@ -9,6 +9,7 @@ import {
 } from './tripRequest'
 
 interface TripFormProps {
+  conversationId?: string
   onGenerationChange: (state: 'loading' | 'error', error?: string) => void
   onGenerated: (result: CreatePlanResponse) => void
   defaultPreferences: string[]
@@ -18,7 +19,7 @@ interface TripFormProps {
 }
 
 export default function TripForm({
-  onGenerated, onGenerationChange, initialValues, defaultPreferences, preferencesLoaded,
+  onGenerated, onGenerationChange, initialValues, defaultPreferences, preferencesLoaded, conversationId,
 }: TripFormProps) {
   const [values, setValues] = useState<TripFormValues>(initialValues ?? emptyTripForm)
   const [errors, setErrors] = useState<TripFormErrors>({})
@@ -41,7 +42,7 @@ export default function TripForm({
     setLoading(true)
     onGenerationChange('loading')
     try {
-      const result = await createPlan(toRequestBody(values))
+      const result = await createPlan(toRequestBody(values), '', conversationId)
       onGenerated(result)
     } catch (error) {
       onGenerationChange('error', error instanceof Error ? error.message : '生成行程时发生未知错误。')

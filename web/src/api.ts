@@ -54,10 +54,10 @@ export interface EditDraftResponse {
   }
 }
 
-export function createEditDraft(planId: string, target: { dayNumber: number; activityIndex: number; placeId: string }, candidateId: string): Promise<EditDraftResponse> {
+export function createEditDraft(planId: string, target: { dayNumber: number; activityIndex: number; placeId: string }, candidateId: string, conversationId?: string): Promise<EditDraftResponse> {
   return requestJson<EditDraftResponse>(`/api/plans/${encodeURIComponent(planId)}/edit-draft`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(conversationId ? { 'X-Conversation-ID': conversationId } : {}) },
     body: JSON.stringify({
       day_number: target.dayNumber,
       activity_index: target.activityIndex,
@@ -85,10 +85,11 @@ export function sendChat(
   planId: string | null,
   history: { role: 'user' | 'assistant'; content: string }[],
   baseUrl = '',
+  conversationId?: string,
 ): Promise<ChatResponse> {
   return requestJson<ChatResponse>(`${baseUrl}/api/chat`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(conversationId ? { 'X-Conversation-ID': conversationId } : {}) },
     body: JSON.stringify({ text, plan_id: planId, history }),
   })
 }
@@ -150,19 +151,20 @@ async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
 export function createPlan(
   body: Record<string, string>,
   baseUrl = '',
+  conversationId?: string,
 ): Promise<CreatePlanResponse> {
   return requestJson<CreatePlanResponse>(`${baseUrl}/api/plans`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(conversationId ? { 'X-Conversation-ID': conversationId } : {}) },
     body: JSON.stringify(body),
   })
 }
 
 // 把一句自然语言需求解析为表单字段；只解析，不保存，不生成行程。
-export function parseRequest(text: string, baseUrl = ''): Promise<ParseRequestResponse> {
+export function parseRequest(text: string, baseUrl = '', conversationId?: string): Promise<ParseRequestResponse> {
   return requestJson<ParseRequestResponse>(`${baseUrl}/api/plans/parse`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(conversationId ? { 'X-Conversation-ID': conversationId } : {}) },
     body: JSON.stringify({ text }),
   })
 }

@@ -12,6 +12,22 @@ from core.exceptions import LLMError
 
 
 class ModelUsageTests(unittest.TestCase):
+    def test_conversation_summary_isolated_and_unknown_preserved(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "usage.db"
+            token = model_usage.conversation_id.set("chat-one")
+            try:
+                identifier = model_usage.start_call("test", "model", path)
+                model_usage.finish_call(identifier, 5, "failed", db_path=path)
+            finally:
+                model_usage.conversation_id.reset(token)
+            model_usage.start_call("test", "legacy", path)
+            result = model_usage.conversation_usage("chat-one", path)
+            self.assertEqual(result["summary"]["calls"], 1)
+            self.assertEqual(result["summary"]["unknown_calls"], 1)
+            self.assertIsNone(result["calls"][0]["input_tokens"])
+            self.assertEqual(model_usage.conversation_usage("other", path)["summary"]["calls"], 0)
+
     def test_web_context_headers_and_cleanup(self):
         import api
         async def run():

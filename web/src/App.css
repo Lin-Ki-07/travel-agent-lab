@@ -1279,3 +1279,11 @@ body {
 .trip-details-title-row { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 6px; }
 .trip-details-title-row h2 { flex: 1; min-width: 0; margin: 0; }
 .trip-details-title-row .trip-save-button { flex-shrink: 0; margin-left: auto; font-size: .8rem; }
+.usage-panel { margin: 0 0 10px; font-size: .8rem; }
+.usage-toolbar { display: flex; justify-content: flex-end; }
+.usage-panel button { border: 1px solid currentColor; border-radius: 12px; padding: 4px 10px; background: transparent; color: inherit; cursor: pointer; }
+.usage-content { margin-top: 8px; padding: 12px; border: 1px solid #8885; border-radius: 12px; max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
+.usage-heading { display: flex; justify-content: space-between; align-items: center; }
+.usage-call { border-top: 1px solid #8884; margin-top: 8px; padding-top: 8px; }
+.usage-call p { margin: 4px 0; }
+.usage-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .7rem; }
