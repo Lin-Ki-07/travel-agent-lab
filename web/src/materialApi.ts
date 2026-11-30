@@ -1,0 +1,22 @@
+export interface Material {
+  id: string
+  title: string
+  url: string
+  content: string
+  notes: string
+  created_at: string
+  updated_at: string
+}
+export type MaterialInput = Pick<Material, 'title' | 'url' | 'content' | 'notes'>
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init)
+  const body = await response.json().catch(() => null)
+  if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `资料请求失败（${response.status}）`)
+  return body as T
+}
+export const listMaterials = () => request<{ materials: Material[] }>('/api/materials')
+export const saveMaterial = (data: MaterialInput, id?: string) => request<Material>(
+  id ? `/api/materials/${encodeURIComponent(id)}` : '/api/materials',
+  { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) },
+)

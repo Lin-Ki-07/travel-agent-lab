@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from core.material_api import router as material_router
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 
@@ -31,6 +32,7 @@ from core.map_view import build_map_days
 load_dotenv()
 
 app = FastAPI(title="Travel Agent Lab", version="0.4.0")
+app.include_router(material_router)
 
 @app.get("/")
 def service_info() -> dict[str, str]:

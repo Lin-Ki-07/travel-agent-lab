@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
+import MaterialLibrary from './MaterialLibrary'
 import { runRouteReplan } from './routeReplan'
 import { runRouteCompletion } from './routeCompletion'
 import {
@@ -104,6 +105,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 // 对话先拥有独立 ID，生成行程后再关联后端 plan_id。
 // 聊天状态只在当前页面内存中；刷新后只从后端恢复已保存行程。
 export default function App() {
+  const [workspace, setWorkspace] = useState<'library' | 'trips'>('library')
   const [theme, setTheme] = useState<Theme>(initialTheme)
   const [chats, setChats] = useState<Chat[]>(() => [createChat()])
   const [savedIds, setSavedIds] = useState<Set<string>>(() => new Set())
@@ -634,7 +636,10 @@ export default function App() {
   }
 
   return (
-    <div className="map-workspace">
+    <>
+    <MaterialLibrary hidden={workspace !== 'library'} onTrips={() => setWorkspace('trips')} />
+    {workspace === 'trips' && <div className="map-workspace">
+      <button className="trip-library-entry" onClick={() => setWorkspace('library')}>资料收藏</button>
       <div className="workspace-map" aria-label="背景地图">
         <MapPanel days={selected?.map_days ?? []} places={selected?.itinerary.places} photoBindings={placePhotoCatalog} background selectedDayIndex={mapDayIndex}
           preview={previewTarget ? { target: previewTarget, candidates: previewCandidates, selectedId: activeChoice?.candidateId } : undefined}
@@ -792,7 +797,8 @@ export default function App() {
       </section>
       </DraggableDetails>
       </div>
-    </div>
+    </div>}
+    </>
   )
 }
 
