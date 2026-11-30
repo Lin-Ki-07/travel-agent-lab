@@ -23,6 +23,12 @@ def _connect(db_path):
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
     if 'folder_id' not in {row['name'] for row in conn.execute('PRAGMA table_info(materials)')}:
         conn.execute('ALTER TABLE materials ADD COLUMN folder_id TEXT REFERENCES material_folders(id)')
+    columns = {row['name'] for row in conn.execute('PRAGMA table_info(materials)')}
+    for name, definition in [('read_status', "TEXT NOT NULL DEFAULT 'unread'"),
+                             ('read_text', "TEXT NOT NULL DEFAULT ''"),
+                             ('read_error', "TEXT NOT NULL DEFAULT ''"), ('read_at', 'TEXT')]:
+        if name not in columns:
+            conn.execute(f'ALTER TABLE materials ADD COLUMN {name} {definition}')
     conn.commit()
     return conn
 
@@ -95,8 +101,32 @@ def save_material(data, material_id=None, db_path=DB_PATH):
                 conn.execute('INSERT INTO materials (id,title,url,content,notes,created_at,updated_at,folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
                              (material_id, values['title'], values['url'], values['content'], values['notes'], now, now, folder_id))
             else:
+                previous = conn.execute('SELECT url,content FROM materials WHERE id=?', (material_id,)).fetchone()
+                if previous and (previous['url'] != values['url'] or previous['content'] != values['content']):
+                    conn.execute("UPDATE materials SET read_status='unread', read_text='', read_error='', read_at=NULL WHERE id=?", (material_id,))
                 result = conn.execute('UPDATE materials SET title=?, url=?, content=?, notes=?, updated_at=?, folder_id=? WHERE id=?',
                                       (values['title'], values['url'], values['content'], values['notes'], now, folder_id, material_id))
                 if result.rowcount != 1:
                     raise KeyError(material_id)
             return dict(conn.execute('SELECT * FROM materials WHERE id=?', (material_id,)).fetchone())
+
+
+def get_material(material_id, db_path=DB_PATH):
+    with closing(_connect(db_path)) as conn:
+        row = conn.execute('SELECT * FROM materials WHERE id=?', (material_id,)).fetchone()
+        if row is None:
+            raise KeyError(material_id)
+        return dict(row)
+
+
+def save_read_result(original, text, error, db_path=DB_PATH):
+    """Never attach a response to source text edited during a slow extraction."""
+    with closing(_connect(db_path)) as conn:
+        with conn:
+            result = conn.execute('''UPDATE materials SET read_status=?,read_text=?,read_error=?,read_at=?
+                WHERE id=? AND url=? AND content=?''',
+                ('failed' if error else 'ready', text, error, datetime.now(timezone.utc).isoformat(),
+                 original['id'], original['url'], original['content']))
+            if result.rowcount != 1:
+                raise ValueError('资料已修改，请重新读取')
+    return get_material(original['id'], db_path)

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { listMaterials, saveMaterial, listFolders, createFolder, type MaterialFolder, type Material, type MaterialInput } from './materialApi'
+import { listMaterials, saveMaterial, listFolders, createFolder, readMaterial, type MaterialFolder, type Material, type MaterialInput } from './materialApi'
 import './MaterialLibrary.css'
 
 const empty: MaterialInput = { title: '', url: '', content: '', notes: '', folder_id: null }
 const message = (error: unknown) => error instanceof Error ? error.message : '请求失败，请稍后重试。'
+const readLabel = (item: Material) => ({ unread: '未读取', ready: '已读取', failed: '读取失败' })[item.read_status]
 function source(item: Material) {
   if (!item.url) return '粘贴文本'
   try { return new URL(item.url).hostname.replace(/^www\./, '') } catch { return '链接' }
@@ -29,6 +30,8 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const submitting = useRef(false)
+  const [readingId, setReadingId] = useState<string | null>(null)
+  const reading = useRef(false)
   const inFolder = (item: Material) => folderFilter === 'all' || (folderFilter === 'unfiled' ? !item.folder_id : item.folder_id === folderFilter)
   const selected = items.find(item => item.id === selectedId && inFolder(item))
   const visible = items.filter(item => inFolder(item) && (filter === 'all' || (filter === 'link' ? !!item.url : !item.url))
@@ -90,6 +93,16 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
     } catch (caught) { setFolderError(message(caught)) }
     finally { folderSubmitting.current = false; setFolderBusy(false) }
   }
+  async function readSelected(item: Material) {
+    if (reading.current) return
+    reading.current = true; setReadingId(item.id); setError(''); setNotice('')
+    try {
+      const updated = await readMaterial(item.id)
+      setItems(current => current.map(row => row.id === updated.id ? updated : row))
+      setNotice(updated.read_status === 'ready' ? '正文已读取，尚未进行 AI 分析。' : '读取未完成，原始收藏已保留。')
+    } catch (caught) { setError(message(caught)) }
+    finally { reading.current = false; setReadingId(null) }
+  }
   return <div className="material-library" hidden={hidden}>
     <aside className="ml-sidebar">
       <div className="ml-brand"><span>旅</span><div>Travel Agent<small>你的旅行，从这里展开</small></div></div>
@@ -123,7 +136,7 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
             {visible.map((item, index) => <button key={item.id} className={`ml-card ${selectedId === item.id ? 'selected' : ''}`} onClick={() => setSelectedId(item.id)} aria-pressed={selectedId === item.id}>
               <span className={`ml-cover cover-${index % 4}`}><b>{item.title.slice(0, 2)}</b><small>{item.url ? 'LINK' : 'NOTE'}</small></span>
               <span className="ml-card-copy"><small>{source(item)} · {new Date(item.updated_at).toLocaleDateString('zh-CN')}</small><strong>{item.title}</strong><span>{item.notes || item.content || item.url}</span></span>
-              <span className="ml-state">未读取</span>
+              <span className="ml-state">{readingId === item.id ? '读取中…' : readLabel(item)}</span>
             </button>)}
             {!visible.length && <div className="ml-empty"><span>▱</span><h2>{items.length ? '没有找到匹配资料' : '下一次旅行，从一个收藏开始'}</h2><p>{items.length ? '试试其他标题或备注关键词。' : '保存一篇攻略链接，或贴下你自己的旅行清单。'}</p>{!items.length && <button className="ml-primary" onClick={() => openEditor()}>收藏第一份资料</button>}</div>}
           </div>}
@@ -131,12 +144,17 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
         </main>
         <aside className="ml-details" aria-label="资料详情">
           {selected ? <><div className="ml-detail-top"><span>资料详情</span><button onClick={() => openEditor(selected)}>编辑资料</button></div>
-            <div className="ml-tags"><span>{selected.url ? '链接资料' : '粘贴文本'}</span><span>未读取</span></div>
+            <div className="ml-tags"><span>{selected.url ? '链接资料' : '粘贴文本'}</span><span>{readingId === selected.id ? '读取中…' : readLabel(selected)}</span></div>
             <h2>{selected.title}</h2>
             {selected.url && <section><h3>原始链接</h3><a href={selected.url} target="_blank" rel="noopener noreferrer">{source(selected)} ↗</a></section>}
             {selected.content && <section><h3>收藏正文</h3><p className="ml-content">{selected.content}</p></section>}
             <section><h3>我的备注</h3><p className="ml-notes">{selected.notes || '还没有备注，点击编辑记下你的想法。'}</p></section>
-            <div className="ml-coming"><strong>已收藏，尚未读取</strong><p>本步仅保存原始资料。读取与旅程关联将在后续接入，当前不会自动访问链接或分析正文。</p></div>
+            {selected.read_status === 'ready' && <section><h3>已读取正文</h3><p className="ml-content">{selected.read_text}</p><small>取得文本不代表原文完整或事实已核实。</small></section>}
+            <div className="ml-coming"><strong>{readLabel(selected)}</strong>
+              <p>{selected.content ? '点击后读取你粘贴的正文，不调用外部服务。' : '点击后将此链接发送至 Tavily 获取网页文本，可能消耗服务额度。'}</p>
+              {selected.read_error && <p role="alert">{selected.read_error}</p>}
+              <button className="ml-primary" disabled={readingId !== null} onClick={() => void readSelected(selected)}>{readingId === selected.id ? '读取中…' : selected.read_status === 'failed' ? '重试读取' : selected.read_status === 'ready' ? '重新读取' : '读取资料'}</button>
+            </div>
           </> : <div className="ml-detail-empty"><h2>给灵感留个位置</h2><p>选择一份资料，在这里查看正文和备注。</p></div>}
         </aside>
       </div>

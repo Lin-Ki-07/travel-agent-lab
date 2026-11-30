@@ -5,6 +5,10 @@ export interface Material {
   content: string
   notes: string
   folder_id: string | null
+  read_status: 'unread' | 'ready' | 'failed'
+  read_text: string
+  read_error: string
+  read_at: string | null
   created_at: string
   updated_at: string
 }
@@ -18,6 +22,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 export const listMaterials = () => request<{ materials: Material[] }>('/api/materials')
+export const readMaterial = (id: string) => request<Material>(`/api/materials/${encodeURIComponent(id)}/read`, { method: 'POST' })
 export const listFolders = () => request<{ folders: MaterialFolder[] }>('/api/materials/folders')
 export const createFolder = (name: string) => request<MaterialFolder>('/api/materials/folders', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
