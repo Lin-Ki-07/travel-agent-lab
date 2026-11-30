@@ -1,4 +1,5 @@
 import type { CreatePlanResponse } from './api'
+import { createPortal } from 'react-dom'
 import TripForm from './TripForm'
 import type { TripFormValues } from './tripRequest'
 
@@ -10,6 +11,7 @@ interface NewChatViewProps {
   // 解析结果：有值时表单以这些字段初始化；formKey 变化会重新挂载表单。
   prefill: TripFormValues | null
   formKey: number
+  onGenerationChange: (state: 'loading' | 'error', error?: string) => void
   onGenerated: (result: CreatePlanResponse) => void
 }
 
@@ -22,6 +24,7 @@ export default function NewChatView({
   prefill,
   formKey,
   onGenerated,
+  onGenerationChange,
 }: NewChatViewProps) {
   return (
     <div className="new-chat">
@@ -34,7 +37,7 @@ export default function NewChatView({
           <span className="form-card-arrow" aria-hidden="true">→</span>
         </button>
       </div>
-      <div className={formOpen ? 'form-overlay' : 'form-overlay form-overlay-hidden'}>
+      {createPortal(<div className={formOpen ? 'form-overlay' : 'form-overlay form-overlay-hidden'}>
         <button
           type="button"
           className="form-overlay-backdrop"
@@ -60,9 +63,10 @@ export default function NewChatView({
             defaultPreferences={defaultPreferences}
             preferencesLoaded={preferencesLoaded}
             onGenerated={onGenerated}
+            onGenerationChange={onGenerationChange}
           />
         </div>
-      </div>
+      </div>, document.body)}
     </div>
   )
 }

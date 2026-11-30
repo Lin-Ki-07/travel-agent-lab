@@ -1,11 +1,13 @@
 // 把后端 map_days 转为地图覆盖物的描述。不在前端重新排序，也不计算路线或耗时。
-import type { MapDay, MapStop } from './types'
+import type { MapDay, MapStop, Place } from './types'
+import { getPlacePhotos, type PlacePhoto, type PlacePhotoBinding } from './placePhotos.ts'
 
 export interface MarkerSpec {
   order: number
   placeId: string
   name: string
   position: [number, number]
+  photos: PlacePhoto[]
 }
 
 export interface DayOverlaySpec {
@@ -28,11 +30,21 @@ export function isValidPosition(value: unknown): value is [number, number] {
 }
 
 // 标记按 stops.order 排序后绘制；坐标无效的点跳过（后端契约保证有效，这里是防御）。
-export function buildOverlaySpec(day: MapDay): DayOverlaySpec {
+export function buildOverlaySpec(
+  day: MapDay,
+  places: readonly Place[] = [],
+  photoBindings: readonly PlacePhotoBinding[] = [],
+): DayOverlaySpec {
   const markers: MarkerSpec[] = [...day.stops]
     .sort((a: MapStop, b: MapStop) => a.order - b.order)
     .filter((stop) => isValidPosition(stop.position))
-    .map((stop) => ({ order: stop.order, placeId: stop.place_id, name: stop.name, position: stop.position }))
+    .map((stop) => {
+      const matches = places.filter((place) => place.place_id === stop.place_id)
+      return {
+        order: stop.order, placeId: stop.place_id, name: stop.name, position: stop.position,
+        photos: matches.length === 1 ? getPlacePhotos(matches[0], photoBindings) : [],
+      }
+    })
 
   const lines: DayOverlaySpec['lines'] = []
   const modes = new Set<string>()

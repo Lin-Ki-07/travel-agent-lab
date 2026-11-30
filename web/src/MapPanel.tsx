@@ -3,10 +3,17 @@ import { loadAmap, readAmapConfig, type AMapMap, type AMapNamespace } from './am
 import { buildOverlaySpec, clampDayIndex } from './mapModel'
 import type { MapDay, Place } from './types'
 import type { ActivityTarget } from './editIntent'
+import type { PlacePhotoBinding } from './placePhotos'
+import { createPhotoMarkerGroup } from './photoMarker'
 
 interface MapPanelProps {
   // 没有行程时传入空数组：地图仍显示（全国视野），但不绘制标记和路线。
   days: MapDay[]
+  places?: readonly Place[]
+  photoBindings?: readonly PlacePhotoBinding[]
+  background?: boolean
+  selectedDayIndex?: number
+  onDayIndexChange?: (index: number) => void
   preview?: { target: ActivityTarget; candidates: Place[]; selectedId?: string }
   onSelectCandidate?: (placeId: string) => void
 }
@@ -18,8 +25,10 @@ type MapStatus =
   | { kind: 'ready' }
 
 const DEFAULT_CENTER: [number, number] = [104.1, 35.9]
+const EMPTY_PLACES: readonly Place[] = []
+const EMPTY_PHOTO_BINDINGS: readonly PlacePhotoBinding[] = []
 
-export default function MapPanel({ days, preview, onSelectCandidate }: MapPanelProps) {
+export default function MapPanel({ days, places = EMPTY_PLACES, photoBindings = EMPTY_PHOTO_BINDINGS, preview, onSelectCandidate, background = false, selectedDayIndex, onDayIndexChange }: MapPanelProps) {
   const [dayIndex, setDayIndex] = useState(0)
   // 没有 Key 时直接进入 no-key 状态，不加载脚本，effect 内无需同步 setState。
   const [status, setStatus] = useState<MapStatus>(() =>
@@ -30,7 +39,7 @@ export default function MapPanel({ days, preview, onSelectCandidate }: MapPanelP
   const amapRef = useRef<AMapNamespace | null>(null)
   const resizeObserverRef = useRef<ResizeObserver | null>(null)
 
-  const safeIndex = clampDayIndex(dayIndex, days.length)
+  const safeIndex = clampDayIndex(selectedDayIndex ?? dayIndex, days.length)
   const currentDay = days[safeIndex] as MapDay | undefined
   const lineLabel = currentDay ? buildOverlaySpec(currentDay).label : ''
 
@@ -83,8 +92,9 @@ export default function MapPanel({ days, preview, onSelectCandidate }: MapPanelP
     map.clearMap()
     if (!currentDay) return
 
-    const spec = buildOverlaySpec(currentDay)
+    const spec = buildOverlaySpec(currentDay, places, photoBindings)
     const overlays: unknown[] = []
+    const photoMarkers = createPhotoMarkerGroup()
 
     spec.markers.forEach((marker) => {
       const pin = document.createElement('div')
@@ -99,7 +109,7 @@ export default function MapPanel({ days, preview, onSelectCandidate }: MapPanelP
         new AMap.Marker({
           position: marker.position,
           title: marker.name,
-          content: pin,
+          content: photoMarkers.create(pin, marker.order, marker.name, marker.photos[0]),
           offset: new AMap.Pixel(-16, -42),
         }),
       )
@@ -138,7 +148,8 @@ export default function MapPanel({ days, preview, onSelectCandidate }: MapPanelP
       map.add(overlays)
       map.setFitView(overlays, false, [40, 40, 40, 40])
     }
-  }, [currentDay, status.kind, preview, onSelectCandidate])
+    return () => photoMarkers.dispose()
+  }, [currentDay, status.kind, preview, onSelectCandidate, places, photoBindings])
 
   const overlayMessage =
     status.kind === 'no-key'
@@ -150,8 +161,8 @@ export default function MapPanel({ days, preview, onSelectCandidate }: MapPanelP
           : null
 
   return (
-    <div className="map-panel">
-      {days.length > 0 && (
+    <div className={background ? "map-panel map-panel-background" : "map-panel"}>
+      {!background && days.length > 0 && (
         <>
           <div className="day-tabs" role="tablist" aria-label="按日查看地图">
             {days.map((day, index) => (
@@ -161,7 +172,7 @@ export default function MapPanel({ days, preview, onSelectCandidate }: MapPanelP
                 role="tab"
                 aria-selected={index === safeIndex}
                 className={index === safeIndex ? 'day-tab active' : 'day-tab'}
-                onClick={() => setDayIndex(index)}
+                onClick={() => { setDayIndex(index); onDayIndexChange?.(index) }}
               >
                 第 {day.day_number} 天
               </button>
@@ -178,7 +189,7 @@ export default function MapPanel({ days, preview, onSelectCandidate }: MapPanelP
         {overlayMessage && <p className="map-overlay muted">{overlayMessage}</p>}
       </div>
 
-      {days.length === 0 ? (
+      {!background && (days.length === 0 ? (
         <p className="muted">选择或生成一个行程后，这里按日期显示地点与可用路线。</p>
       ) : (
         currentDay && (
@@ -193,7 +204,7 @@ export default function MapPanel({ days, preview, onSelectCandidate }: MapPanelP
             </ol>
           </>
         )
-      )}
+      ))}
     </div>
   )
 }
