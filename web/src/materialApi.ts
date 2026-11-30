@@ -4,10 +4,12 @@ export interface Material {
   url: string
   content: string
   notes: string
+  folder_id: string | null
   created_at: string
   updated_at: string
 }
-export type MaterialInput = Pick<Material, 'title' | 'url' | 'content' | 'notes'>
+export type MaterialInput = Pick<Material, 'title' | 'url' | 'content' | 'notes' | 'folder_id'>
+export interface MaterialFolder { id: string; name: string }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
@@ -16,6 +18,10 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 export const listMaterials = () => request<{ materials: Material[] }>('/api/materials')
+export const listFolders = () => request<{ folders: MaterialFolder[] }>('/api/materials/folders')
+export const createFolder = (name: string) => request<MaterialFolder>('/api/materials/folders', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+})
 export const saveMaterial = (data: MaterialInput, id?: string) => request<Material>(
   id ? `/api/materials/${encodeURIComponent(id)}` : '/api/materials',
   { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) },

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { listMaterials, saveMaterial, type Material, type MaterialInput } from './materialApi'
+import { listMaterials, saveMaterial, listFolders, createFolder, type MaterialFolder, type Material, type MaterialInput } from './materialApi'
 import './MaterialLibrary.css'
 
-const empty: MaterialInput = { title: '', url: '', content: '', notes: '' }
+const empty: MaterialInput = { title: '', url: '', content: '', notes: '', folder_id: null }
 const message = (error: unknown) => error instanceof Error ? error.message : '请求失败，请稍后重试。'
 function source(item: Material) {
   if (!item.url) return '粘贴文本'
@@ -10,6 +10,13 @@ function source(item: Material) {
 }
 
 export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; onTrips: () => void }) {
+  const [folders, setFolders] = useState<MaterialFolder[]>([])
+  const [folderFilter, setFolderFilter] = useState('all')
+  const [folderForm, setFolderForm] = useState(false)
+  const [folderName, setFolderName] = useState('')
+  const [folderBusy, setFolderBusy] = useState(false)
+  const [folderError, setFolderError] = useState('')
+  const folderSubmitting = useRef(false)
   const [items, setItems] = useState<Material[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -22,14 +29,16 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const submitting = useRef(false)
-  const selected = items.find(item => item.id === selectedId)
-  const visible = items.filter(item => (filter === 'all' || (filter === 'link' ? !!item.url : !item.url))
+  const inFolder = (item: Material) => folderFilter === 'all' || (folderFilter === 'unfiled' ? !item.folder_id : item.folder_id === folderFilter)
+  const selected = items.find(item => item.id === selectedId && inFolder(item))
+  const visible = items.filter(item => inFolder(item) && (filter === 'all' || (filter === 'link' ? !!item.url : !item.url))
     && `${item.title} ${item.notes}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
 
   async function load() {
     setLoading(true); setError('')
     try {
-      const result = await listMaterials()
+      const [result, folderResult] = await Promise.all([listMaterials(), listFolders()])
+      setFolders(folderResult.folders)
       setItems(result.materials)
       setSelectedId(id => result.materials.some(item => item.id === id) ? id : result.materials[0]?.id ?? null)
     } catch (caught) { setError(message(caught)) }
@@ -37,8 +46,9 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
   }
   useEffect(() => {
     let active = true
-    listMaterials().then(result => {
+    Promise.all([listMaterials(), listFolders()]).then(([result, folderResult]) => {
       if (!active) return
+      setFolders(folderResult.folders)
       setItems(result.materials); setSelectedId(result.materials[0]?.id ?? null)
     }).catch(caught => { if (active) setError(message(caught)) })
       .finally(() => { if (active) setLoading(false) })
@@ -50,7 +60,7 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
   function openEditor(item?: Material) {
     trigger.current = document.activeElement as HTMLElement
     setNotice('')
-    setEditor({ id: item?.id, value: item ? { title: item.title, url: item.url, content: item.content, notes: item.notes } : { ...empty } })
+    setEditor({ id: item?.id, value: item ? { title: item.title, url: item.url, content: item.content, notes: item.notes, folder_id: item.folder_id } : { ...empty, folder_id: folders.some(folder => folder.id === folderFilter) ? folderFilter : null } })
   }
   function closeEditor() {
     if (submitting.current) return
@@ -63,11 +73,22 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
     try {
       const saved = await saveMaterial(editor.value, editor.id)
       setItems(current => [saved, ...current.filter(item => item.id !== saved.id)])
-      setSelectedId(saved.id); setQuery(''); setFilter('all')
+      setSelectedId(saved.id); setQuery(''); setFilter('all'); setFolderFilter(saved.folder_id ?? 'unfiled')
       dialog.current?.close(); setEditor(null); trigger.current?.focus()
       setNotice('资料已保存，刷新后仍可找回。')
     } catch (caught) { setError(message(caught)) }
     finally { submitting.current = false; setSaving(false) }
+  }
+  async function addFolder(event: FormEvent) {
+    event.preventDefault()
+    if (folderSubmitting.current) return
+    folderSubmitting.current = true; setFolderBusy(true); setFolderError('')
+    try {
+      const folder = await createFolder(folderName)
+      setFolders(current => [...current, folder].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))
+      setFolderFilter(folder.id); setFolderForm(false); setFolderName(''); setNotice('文件夹已创建。')
+    } catch (caught) { setFolderError(message(caught)) }
+    finally { folderSubmitting.current = false; setFolderBusy(false) }
   }
   return <div className="material-library" hidden={hidden}>
     <aside className="ml-sidebar">
@@ -75,6 +96,17 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
       <p className="ml-label">工作空间</p>
       <nav aria-label="工作空间"><button onClick={onTrips}>我的旅程 <span>↗</span></button>
         <button className="ml-nav-active" aria-current="page">资料收藏 <span>{items.length}</span></button></nav>
+      <div className="ml-folder-heading"><span>文件夹</span><button aria-label="新建文件夹" onClick={() => { setFolderForm(current => !current); setFolderError('') }}>＋</button></div>
+      {folderForm && <form className="ml-folder-form" onSubmit={event => void addFolder(event)}>
+        <input autoFocus aria-label="文件夹名称" placeholder="文件夹名称" maxLength={60} required value={folderName} disabled={folderBusy} onChange={event => setFolderName(event.target.value)} />
+        <button disabled={folderBusy}>{folderBusy ? '创建中…' : '创建'}</button>
+        {folderError && <p role="alert">{folderError}</p>}
+      </form>}
+      <nav className="ml-folders" aria-label="文件夹筛选">
+        {[{ id: 'all', name: '全部资料' }, ...folders, { id: 'unfiled', name: '未分类' }].map(folder => <button key={folder.id} aria-pressed={folderFilter === folder.id} className={folderFilter === folder.id ? 'ml-nav-active' : ''} onClick={() => { setFolderFilter(folder.id); setQuery(''); setNotice('') }}>
+          <span>{folder.name}</span><small>{items.filter(item => folder.id === 'all' || (folder.id === 'unfiled' ? !item.folder_id : item.folder_id === folder.id)).length}</small>
+        </button>)}
+      </nav>
       <div className="ml-sidebar-note"><strong>先收藏，再慢慢出发</strong><p>把偶然心动的地方，<br />留给下一次旅行。</p></div>
       <footer>本地私人资料库</footer>
     </aside>
@@ -112,6 +144,9 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
     {editor && <dialog ref={dialog} className="ml-dialog" onCancel={event => { event.preventDefault(); closeEditor() }} aria-labelledby="ml-editor-title">
       <form onSubmit={event => void submit(event)}><div className="ml-dialog-heading"><h2 id="ml-editor-title">{editor.id ? '编辑资料' : '收藏资料'}</h2><button type="button" aria-label="关闭" disabled={saving} onClick={closeEditor}>×</button></div>
         <p>先保存你的灵感，资料不会自动读取。</p>
+        <label>所属文件夹<select value={editor.value.folder_id ?? ''} disabled={saving} onChange={event => setEditor({ ...editor, value: { ...editor.value, folder_id: event.target.value || null } })}>
+          <option value="">未分类</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+        </select></label>
         {(['title', 'url', 'content', 'notes'] as const).map(field => <label key={field}>{({ title: '标题', url: '原始链接', content: '粘贴正文', notes: '我的备注' })[field]}
           {field === 'content' || field === 'notes' ? <textarea rows={field === 'content' ? 6 : 3} value={editor.value[field]} maxLength={field === 'content' ? 100000 : 10000} disabled={saving} onChange={event => setEditor({ ...editor, value: { ...editor.value, [field]: event.target.value } })} />
             : <input autoFocus={field === 'title'} required={field === 'title'} type={field === 'url' ? 'url' : 'text'} maxLength={field === 'title' ? 200 : 4096} value={editor.value[field]} disabled={saving} onChange={event => setEditor({ ...editor, value: { ...editor.value, [field]: event.target.value } })} />}</label>)}

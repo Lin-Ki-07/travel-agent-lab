@@ -1,4 +1,6 @@
 import tempfile
+import sqlite3
+from contextlib import closing
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -6,7 +8,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from core.material_api import router
-from core.material_store import list_materials, save_material
+from core.material_store import list_materials, save_material, create_folder, list_folders
 
 
 class MaterialTests(unittest.TestCase):
@@ -36,12 +38,37 @@ class MaterialTests(unittest.TestCase):
                 save_material(value, db_path=self.db)
         self.assertEqual(list_materials(self.db), [])
 
+    def test_legacy_database_migrates_and_folder_assignment_persists(self):
+        with closing(sqlite3.connect(self.db)) as conn:
+            with conn:
+                conn.execute('CREATE TABLE materials (id TEXT PRIMARY KEY,title TEXT,url TEXT,content TEXT,notes TEXT,created_at TEXT,updated_at TEXT)')
+                conn.execute("INSERT INTO materials VALUES ('old','旧收藏','','正文','','before','before')")
+        self.assertIsNone(list_materials(self.db)[0]['folder_id'])
+        folder = create_folder(' 青岛 ', self.db)
+        self.assertEqual(list_folders(self.db), [folder])
+        updated = save_material({'title': '旧收藏', 'content': '正文', 'folder_id': folder['id']}, 'old', self.db)
+        self.assertEqual(updated['created_at'], 'before')
+        self.assertEqual(list_materials(self.db)[0]['folder_id'], folder['id'])
+        # Old clients editing without folder_id must not silently unfile a record.
+        self.assertEqual(save_material({'title': '改名', 'content': '正文'}, 'old', self.db)['folder_id'], folder['id'])
+        with self.assertRaises(ValueError):
+            create_folder('青岛', self.db)
+        with self.assertRaises(ValueError):
+            save_material({'title': '旧收藏', 'content': '正文', 'folder_id': 'missing'}, 'old', self.db)
+        self.assertIsNone(save_material({'title': '旧收藏', 'content': '正文', 'folder_id': None}, 'old', self.db)['folder_id'])
+
     def test_api_create_edit_list_and_errors(self):
         app = FastAPI()
         app.include_router(router)
         with patch('core.material_api.list_materials', side_effect=lambda: list_materials(self.db)), patch(
             'core.material_api.save_material', side_effect=lambda data, material_id=None: save_material(data, material_id, self.db)
+        ), patch('core.material_api.list_folders', side_effect=lambda: list_folders(self.db)), patch(
+            'core.material_api.create_folder', side_effect=lambda name: create_folder(name, self.db)
         ), TestClient(app) as client:
+            folder_response = client.post('/api/materials/folders', json={'name': '青岛'})
+            self.assertEqual(folder_response.status_code, 201)
+            self.assertEqual(client.get('/api/materials/folders').json()['folders'], [folder_response.json()])
+            self.assertEqual(client.post('/api/materials/folders', json={'name': '青岛'}).status_code, 422)
             self.assertEqual(client.post('/api/materials', json={'title': '空'}).status_code, 422)
             response = client.post('/api/materials', json={'title': '攻略', 'url': 'https://example.com'})
             self.assertEqual(response.status_code, 201)
