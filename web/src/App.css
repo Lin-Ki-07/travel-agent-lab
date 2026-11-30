@@ -1199,7 +1199,7 @@ body {
 @media (max-width: 900px) {
   .workspace-panels { grid-template-columns: minmax(0, 1fr) 6px minmax(200px, 32%) !important; }
 }
-@media (max-width: 600px) {
+@media (max-width: 1100px) {
   .workspace-panels { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .workspace-panels > .floating-workspace:first-child { grid-column: 1; grid-row: 1; border-radius: 22px; border: 1px solid #ffffffa0; }
   .workspace-panels > .floating-workspace:first-child.is-collapsed {
@@ -1210,6 +1210,22 @@ body {
   .details-dock-anchor, .workspace-panels > .details-workspace { grid-column: 1; grid-row: 2; }
   .workspace-panels > .details-workspace { border-radius: 22px; border: 1px solid #ffffffa0; }
   :root[data-theme='dark'] .workspace-panels > .floating-workspace { border-color: #ffffff24; }
+}
+
+/* 空间不足时让列表与聊天上下排列，不再裁掉固定最小宽度的聊天列。 */
+@media (max-width: 650px) {
+  .workspace-content .layout {
+    min-width: 0;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: minmax(80px, 28%) minmax(0, 1fr);
+  }
+  .workspace-content .layout > .resize-handle { display: none; }
+  .workspace-content .pane-history { padding: 8px 12px; border-right: 0; border-bottom: 1px solid #8884; }
+  .workspace-content .chat-pane { min-width: 0; padding: 8px 12px; }
+  .chat-pane .composer-box { min-width: 0; }
+  .chat-pane .composer-box input { min-width: 0; width: 100%; }
+  .chat-pane .welcome-message, .chat-pane .message { overflow-wrap: anywhere; }
 }
 
 
