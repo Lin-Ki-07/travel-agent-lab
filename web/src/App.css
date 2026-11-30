@@ -486,6 +486,7 @@ body {
 }
 
 .form-dialog {
+  box-sizing: border-box;
   position: relative;
   width: min(620px, 100%);
   max-height: calc(100vh - 32px);

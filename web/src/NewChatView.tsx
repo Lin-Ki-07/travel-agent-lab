@@ -1,4 +1,5 @@
 import type { CreatePlanResponse } from './api'
+import { createPortal } from 'react-dom'
 import TripForm from './TripForm'
 import type { TripFormValues } from './tripRequest'
 
@@ -36,7 +37,7 @@ export default function NewChatView({
           <span className="form-card-arrow" aria-hidden="true">→</span>
         </button>
       </div>
-      <div className={formOpen ? 'form-overlay' : 'form-overlay form-overlay-hidden'}>
+      {createPortal(<div className={formOpen ? 'form-overlay' : 'form-overlay form-overlay-hidden'}>
         <button
           type="button"
           className="form-overlay-backdrop"
@@ -65,7 +66,7 @@ export default function NewChatView({
             onGenerationChange={onGenerationChange}
           />
         </div>
-      </div>
+      </div>, document.body)}
     </div>
   )
 }
