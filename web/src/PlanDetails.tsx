@@ -22,8 +22,14 @@ export default function PlanDetails({ plan, notice, isSaved, saving, savingEdit,
   return (
     <div className="plan-details">
             <header className="trip-details-header">
+              <div className="trip-details-title-row">
               <h2>{plan.itinerary.request.destination} · 旅行计划</h2>
+              <button className="trip-save-button" type="button" onClick={onSave} disabled={saving || isSaved}>
+                {isSaved ? '已保存' : saving ? '保存中…' : '保存当前行程'}
+              </button>
+              </div>
               <p className="muted">{plan.itinerary.request.start_date} · {plan.itinerary.request.days} 天 · {plan.itinerary.request.travelers} 人</p>
+              {!isSaved && <p className="muted">未保存，刷新页面后无法重新打开</p>}
             </header>
             {notice && (
               <div
@@ -33,12 +39,6 @@ export default function PlanDetails({ plan, notice, isSaved, saving, savingEdit,
                 {notice.text}
               </div>
             )}
-            <div className="plan-toolbar">
-              {!isSaved && <p className="muted">未保存，刷新页面后无法重新打开</p>}
-              <button type="button" onClick={onSave} disabled={saving || isSaved}>
-                {isSaved ? '已保存' : saving ? '保存中…' : '保存当前行程'}
-              </button>
-            </div>
             <ItineraryView
               itinerary={plan.itinerary}
               selectedDayIndex={selectedDayIndex}

@@ -919,6 +919,7 @@ body {
 }
 
 .plan-toolbar button,
+.trip-save-button,
 .load-by-id button {
   padding: 6px 12px;
   border-radius: 8px;
@@ -930,6 +931,7 @@ body {
 }
 
 .plan-toolbar button:disabled,
+.trip-save-button:disabled,
 .load-by-id button:disabled {
   opacity: 0.6;
   cursor: default;
@@ -1273,3 +1275,7 @@ body {
 :root[data-theme='dark'] .plan-details .transport > button { background: #ffffff0a; border-color: #ffffff26; color: #bed5fa; }
 :root[data-theme='dark'] .plan-details .day-card > button:hover:not(:disabled),
 :root[data-theme='dark'] .plan-details .transport > button:hover:not(:disabled) { background: #30579055; border-color: #6994d4; }
+
+.trip-details-title-row { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 6px; }
+.trip-details-title-row h2 { flex: 1; min-width: 0; margin: 0; }
+.trip-details-title-row .trip-save-button { flex-shrink: 0; margin-left: auto; font-size: .8rem; }
