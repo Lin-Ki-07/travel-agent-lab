@@ -33,7 +33,13 @@ export default function UsagePanel({ conversationId, busy }: { conversationId: s
     groups.set(call.request_id, [...(groups.get(call.request_id) ?? []), call])
   }
   return <section className="usage-panel">
-    <div className="usage-toolbar"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>用量 {open ? '⌃' : '⌄'}</button></div>
+    <div className="usage-toolbar"><button className="usage-trigger" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+        <path d="M5 19V12M12 19V5M19 19V9" />
+      </svg>
+      <span>用量</span>
+      <svg className={open ? 'usage-chevron is-open' : 'usage-chevron'} width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+    </button></div>
     {open && <div className="usage-content">
       <div className="usage-heading"><strong>当前对话用量</strong><button type="button" onClick={() => setRefresh(value => value + 1)}>刷新</button></div>
       {error ? <p role="alert">{error}</p> : !usage ? <p>读取中…</p> : <>

@@ -1281,6 +1281,11 @@ body {
 .trip-details-title-row .trip-save-button { flex-shrink: 0; margin-left: auto; font-size: .8rem; }
 .usage-panel { margin: 0 0 10px; font-size: .8rem; }
 .usage-toolbar { display: flex; justify-content: flex-end; }
+.usage-toolbar .usage-trigger { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; border-radius: 9px; padding: 6px 9px; opacity: .72; transition: background .15s, opacity .15s; }
+.usage-toolbar .usage-trigger:hover, .usage-toolbar .usage-trigger[aria-expanded="true"] { background: #8882; opacity: 1; }
+.usage-toolbar .usage-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.usage-chevron { opacity: .5; transition: transform .15s; }
+.usage-chevron.is-open { transform: rotate(180deg); }
 .usage-panel button { border: 1px solid currentColor; border-radius: 12px; padding: 4px 10px; background: transparent; color: inherit; cursor: pointer; }
 .usage-content { margin-top: 8px; padding: 12px; border: 1px solid #8885; border-radius: 12px; max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
 .usage-heading { display: flex; justify-content: space-between; align-items: center; }
