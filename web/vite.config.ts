@@ -6,6 +6,11 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
+      '/mobile-sync': {
+        target: 'http://127.0.0.1:8766',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/mobile-sync/, ''),
+      },
       '/api': 'http://127.0.0.1:8000',
     },
   },

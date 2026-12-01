@@ -20,13 +20,16 @@ class UpdateRequest(BaseModel):
     fields: dict
 
 
-def create_app(pairing: Pairing, store: Store | None = None, snapshot: dict | None = None):
+def create_app(pairing: Pairing, store: Store | None = None, snapshot: dict | None = None, *, collection=None, read_only=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware('http')
     async def secure_boundary(request, call_next):
         if request.url.scheme != 'https':
             return Response(status_code=400)
+        if read_only and (request.url.path not in ('/pair', '/sync/collection') or
+                          (request.url.path == '/sync/collection' and request.method != 'GET')):
+            return Response(status_code=404, headers={'Cache-Control': 'no-store'})
         response = await call_next(request)
         response.headers['Cache-Control'] = 'no-store'
         return response
@@ -81,5 +84,14 @@ def create_app(pairing: Pairing, store: Store | None = None, snapshot: dict | No
         if snapshot is None:
             raise HTTPException(404, 'No selected itinerary')
         return snapshot
+
+    @app.get('/sync/collection')
+    def selected_collection(authorization: str | None = Header(default=None)):
+        token = authorization[7:] if authorization and authorization.startswith('Bearer ') else None
+        if not pairing.authorized(token):
+            raise HTTPException(401, 'Unauthorized')
+        if collection is None:
+            raise HTTPException(404, 'No selection available')
+        return collection.read()
 
     return app

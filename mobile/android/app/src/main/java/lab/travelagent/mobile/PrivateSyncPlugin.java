@@ -124,6 +124,16 @@ public class PrivateSyncPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void collection(PluginCall call) {
+        worker.execute(() -> {
+            try {
+                if (client == null) throw new IllegalStateException();
+                call.resolve(new JSObject(client.collection().toString()));
+            } catch (Exception error) { call.reject("行程检查失败，请保持USB连接并确认电脑服务已启动；必要时重新扫码。本地资料保留。"); }
+        });
+    }
+
+    @PluginMethod
     public void selected(PluginCall call) {
         worker.execute(() -> {
             try {
