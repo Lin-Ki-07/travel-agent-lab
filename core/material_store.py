@@ -30,7 +30,31 @@ def _connect(db_path):
         if name not in columns:
             conn.execute(f'ALTER TABLE materials ADD COLUMN {name} {definition}')
     conn.commit()
+    conn.execute('''CREATE TABLE IF NOT EXISTS material_plan_links (
+        material_id TEXT NOT NULL REFERENCES materials(id), plan_id TEXT NOT NULL,
+        PRIMARY KEY(material_id, plan_id))''')
+    conn.commit()
     return conn
+
+
+def material_plan_ids(material_id, db_path=DB_PATH):
+    with closing(_connect(db_path)) as conn:
+        if not conn.execute('SELECT 1 FROM materials WHERE id=?', (material_id,)).fetchone():
+            raise KeyError(material_id)
+        return [row['plan_id'] for row in conn.execute(
+            'SELECT plan_id FROM material_plan_links WHERE material_id=? ORDER BY plan_id', (material_id,))]
+
+
+def set_material_plan(material_id, plan_id, linked, db_path=DB_PATH):
+    with closing(_connect(db_path)) as conn:
+        with conn:
+            if not conn.execute('SELECT 1 FROM materials WHERE id=?', (material_id,)).fetchone():
+                raise KeyError(material_id)
+            if linked:
+                conn.execute('INSERT OR IGNORE INTO material_plan_links VALUES (?,?)', (material_id, plan_id))
+            else:
+                conn.execute('DELETE FROM material_plan_links WHERE material_id=? AND plan_id=?', (material_id, plan_id))
+    return material_plan_ids(material_id, db_path)
 
 
 def list_folders(db_path=DB_PATH):

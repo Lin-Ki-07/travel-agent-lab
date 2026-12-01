@@ -12,6 +12,12 @@ export interface Material {
   created_at: string
   updated_at: string
 }
+import type { SavedPlanSummary } from './api'
+export const getMaterialPlans = (id: string) => request<{ plans: SavedPlanSummary[] }>(`/api/materials/${encodeURIComponent(id)}/plans`)
+export const setMaterialPlan = (id: string, planId: string, linked: boolean) => request<{ plans: SavedPlanSummary[] }>(
+  `/api/materials/${encodeURIComponent(id)}/plans/${encodeURIComponent(planId)}`,
+  { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ linked }) },
+)
 export type MaterialInput = Pick<Material, 'title' | 'url' | 'content' | 'notes' | 'folder_id'>
 export interface MaterialFolder { id: string; name: string }
 

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { listMaterials, saveMaterial, listFolders, createFolder, readMaterial, type MaterialFolder, type Material, type MaterialInput } from './materialApi'
 import './MaterialLibrary.css'
+import MaterialPlans from './MaterialPlans'
+import type { SavedPlanSummary } from './api'
 
 const empty: MaterialInput = { title: '', url: '', content: '', notes: '', folder_id: null }
 const message = (error: unknown) => error instanceof Error ? error.message : '请求失败，请稍后重试。'
@@ -10,7 +12,7 @@ function source(item: Material) {
   try { return new URL(item.url).hostname.replace(/^www\./, '') } catch { return '链接' }
 }
 
-export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; onTrips: () => void }) {
+export default function MaterialLibrary({ hidden, onTrips, plans }: { hidden: boolean; onTrips: () => void; plans: SavedPlanSummary[] }) {
   const [folders, setFolders] = useState<MaterialFolder[]>([])
   const [folderFilter, setFolderFilter] = useState('all')
   const [folderForm, setFolderForm] = useState(false)
@@ -149,6 +151,7 @@ export default function MaterialLibrary({ hidden, onTrips }: { hidden: boolean; 
             {selected.url && <section><h3>原始链接</h3><a href={selected.url} target="_blank" rel="noopener noreferrer">{source(selected)} ↗</a></section>}
             {selected.content && <section><h3>收藏正文</h3><p className="ml-content">{selected.content}</p></section>}
             <section><h3>我的备注</h3><p className="ml-notes">{selected.notes || '还没有备注，点击编辑记下你的想法。'}</p></section>
+            <MaterialPlans key={selected.id} materialId={selected.id} plans={plans} />
             {selected.read_status === 'ready' && <section><h3>已读取正文</h3><p className="ml-content">{selected.read_text}</p><small>取得文本不代表原文完整或事实已核实。</small></section>}
             <div className="ml-coming"><strong>{readLabel(selected)}</strong>
               <p>{selected.content ? '点击后读取你粘贴的正文，不调用外部服务。' : '点击后将此链接发送至 Tavily 获取网页文本，可能消耗服务额度。'}</p>

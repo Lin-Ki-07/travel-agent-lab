@@ -637,7 +637,7 @@ export default function App() {
 
   return (
     <>
-    <MaterialLibrary hidden={workspace !== 'library'} onTrips={() => setWorkspace('trips')} />
+    <MaterialLibrary hidden={workspace !== 'library'} plans={savedPlans} onTrips={() => setWorkspace('trips')} />
     {workspace === 'trips' && <div className="map-workspace">
       <button className="trip-library-entry" onClick={() => setWorkspace('library')}>资料收藏</button>
       <div className="workspace-map" aria-label="背景地图">
