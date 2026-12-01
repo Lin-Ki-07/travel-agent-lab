@@ -10,6 +10,7 @@ export const nativeSync = registerPlugin<{
   configure(options: { address: string; certificatePem: string; confirmedSha256: string }): Promise<void>
   pair(options: { secret: string }): Promise<void>
   selected(): Promise<SelectedSnapshot>
+  collection(): Promise<SelectedCollection>
   download(): Promise<Plan>
   upload(options: { baseRevision: string; requestId: string; time: string; description: string }): Promise<Plan>
   disconnect(): Promise<void>
@@ -109,4 +110,44 @@ export async function downloadSelected() {
  const db=await database()
  await db.run('INSERT INTO state(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload;', [2,JSON.stringify(snapshot)])
  return snapshot
+}
+
+export type SelectedCollection = { protocol_version: 1; collection_version: 1; plans: SelectedSnapshot[] }
+export function validateCollection(value: SelectedCollection): SelectedCollection {
+ if(!value || value.protocol_version!==1 || value.collection_version!==1 || !Array.isArray(value.plans) || value.plans.length>20)throw new Error('行程列表版本不兼容，原资料保留。')
+ const ids=new Set<string>()
+ for(const plan of value.plans){
+  if(!plan || plan.protocol_version!==1 || plan.schema_version!==1 || plan.read_only!==true || typeof plan.plan_id!=='string' || !plan.plan_id || plan.plan_id.length>128
+   || typeof plan.revision!=='string' || !/^[0-9a-f]{64}$/.test(plan.revision) || ids.has(plan.plan_id)
+   || typeof plan.itinerary?.request?.destination!=='string' || !Array.isArray(plan.itinerary?.daily_plans) || !Array.isArray(plan.itinerary?.places))throw new Error('行程资料格式不兼容，原资料保留。')
+  if(plan.itinerary.places.some(place=>!place||typeof place.place_id!=='string'||typeof place.name!=='string')
+   || plan.itinerary.daily_plans.some(day=>!day||!Array.isArray(day.activities)||day.activities.some(activity=>!activity||typeof activity.place_id!=='string'||typeof activity.start_time!=='string'||typeof activity.end_time!=='string'||typeof activity.description!=='string')))throw new Error('行程活动格式不兼容，原资料保留。')
+  ids.add(plan.plan_id)
+ }
+ return value
+}
+export async function localCollection(): Promise<SelectedSnapshot[]> {
+ const db=await database()
+ const result=await db.query('SELECT payload FROM state WHERE id = ?;', [3])
+ const raw:unknown=result.values?.[0]?.payload
+ if(raw===undefined){const legacy=await selectedLocal();return legacy?[legacy]:[]}
+ if(typeof raw!=='string')throw new Error('本地行程列表损坏，原资料保留。')
+ const value=JSON.parse(raw) as {plans:SelectedSnapshot[]}
+ // Local library may contain more than one download batch.
+ if(!Array.isArray(value.plans))throw new Error('本地行程列表损坏，原资料保留。')
+ for(let i=0;i<value.plans.length;i+=20)validateCollection({protocol_version:1,collection_version:1,plans:value.plans.slice(i,i+20)})
+ return value.plans
+}
+export async function checkCollection(): Promise<SelectedCollection> {
+ return validateCollection(await nativeSync.collection())
+}
+export async function acceptCollection(remote: SelectedCollection): Promise<SelectedSnapshot[]> {
+ validateCollection(remote)
+ const plans=new Map((await localCollection()).map(plan=>[plan.plan_id,plan]))
+ for(const plan of remote.plans)plans.set(plan.plan_id,plan)
+ const merged=[...plans.values()]
+ const db=await database()
+ // One SQLite upsert makes the entire batch atomic; unselected rows remain in the payload.
+ await db.run('INSERT INTO state(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload;', [3,JSON.stringify({protocol_version:1,collection_version:1,plans:merged})])
+ return merged
 }

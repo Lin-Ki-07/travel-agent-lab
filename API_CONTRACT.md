@@ -336,3 +336,17 @@ RouteSnapshot末尾新增可选failure_kind：no_route表示明确无可用方�
 局部修改tools/amap_route_tool.py，公交分段通过_transit_part仅解包一层明确polyline字段，同时兼容原字符串。复用原坐标校验、保持parts独立，不跨段拼接；不改道路模式解析、地铁偏好、阈值或请求次数。缺字段、异常类型、过深嵌套、损坏坐标仍拒绝整个候选，后续有效候选可采用；全部无法解析仍为unavailable并停止替代。
 
 新增3项含子案例测试，121项后端离线测试及git diff --check通过，覆盖步行/公交字符串与对象混用、独立parts、备选线路不拼接、损坏方案无部分几何泄漏、后续有效候选、道路格式不扩展。测试禁用dotenv并阻断requests/httpx真实HTTP。本次实现未重查真实接口、修改业务数据、重启服务或改Agent/UI；前端检查未重跑。真实解析成功、保存及地图显示仍待后续明确授权验收，v0.8.0未完成。docs追加后比较实际文本并保持忽略，未提交/推送/发布。
+
+
+## v0.10.0 本机Web与手机只读同步
+
+独立同步服务，不属于主业务FastAPI端口。Web开发代理`/mobile-sync/*`→127.0.0.1:8766，启动见sync/README.md。
+
+- `GET /mobile-sync/session`：返回本机控制CSRF令牌，no-store，不用于手机认证。
+- `POST /mobile-sync/pair`：`{plan_ids: string[]}`，1至20个不同已保存ID；严格Origin/CSRF/Host检查，通过只读SQLite事务选择并建立USB反向通道后返回`{svg,fingerprint,expiresAt}`。二维码180秒、一次性，重新生成使旧码失效。
+- `POST /mobile-sync/selection`：同样的选择输入和安全检查，刷新内存快照；返回`{count}`，不要求已有手机令牌、不自动写手机。不刷新配对窗口。
+- `POST /mobile-sync/status`：返回`{active}`表示当前配对窗口可用，不代表手机已成功保存资料。
+- 手机`POST /pair`：沿用一次性秘密换原生设备令牌。
+- 手机`GET /sync/collection`：必须Bearer认证，返回`{protocol_version:1,collection_version:1,plans:[...]}`。每份plan含`protocol_version/schema_version:1,plan_id,revision,read_only:true,itinerary`；只有明确选中项，最多8MiB。只读服务不暴露业务API或PUT上传接口。
+
+手机检查只预览；用户确认后以一次SQLite更新合并整个批次，按plan_id更新，未选中资料不删除。网络/校验/本地保存失败保留旧资料。电脑快照更新仅由Web显式选择动作触发，不自动重新查询地图/天气或模型。资料、令牌、二维码不得记录在访问日志中。

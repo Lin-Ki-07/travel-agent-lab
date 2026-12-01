@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { CreatePlanResponse, SavedPlanSummary } from './api'
 import PreferencesEditor from './PreferencesEditor'
+import MobileSyncPanel from './MobileSyncPanel'
 
 interface HistoryPanelProps {
   chats: { id: string; title: string; plan: CreatePlanResponse | null }[]
@@ -147,6 +148,7 @@ export default function HistoryPanel({
       </div>
 
       <div className="history-bottom">
+        <MobileSyncPanel />
         {bottomPanel && (
           <div className="history-popover" role="region" aria-label={bottomPanel === 'archive' ? '已归档聊天' : '默认旅行偏好'}>
             <div className="history-popover-heading">

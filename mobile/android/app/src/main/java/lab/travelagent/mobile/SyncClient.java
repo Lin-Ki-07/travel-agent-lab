@@ -61,6 +61,15 @@ final class SyncClient {
                 .put("description", sample.getString("description"));
     }
 
+    synchronized JSONObject collection() throws Exception {
+        String token = vault.read(identity);
+        if (token == null) throw new IllegalStateException("Pairing required");
+        JSONObject result = request("/sync/collection", null, token, "GET");
+        if (result.getInt("protocol_version") != 1 || result.getInt("collection_version") != 1
+                || result.getJSONArray("plans").length() > 20) throw new IllegalStateException("Unsupported collection");
+        return result;
+    }
+
     synchronized JSONObject selected() throws Exception {
         String token = vault.read(identity);
         if (token == null) throw new IllegalStateException("Pairing required");
@@ -131,7 +140,8 @@ final class SyncClient {
                 byte[] buffer = new byte[4096];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
-                    if (output.size() + count > (path.equals("/sync/selected") ? 2097152 : 65536)) throw new IllegalStateException("Response too large");
+                    int limit = path.equals("/sync/collection") ? 8388608 : path.equals("/sync/selected") ? 2097152 : 65536;
+                    if (output.size() + count > limit) throw new IllegalStateException("Response too large");
                     output.write(buffer, 0, count);
                 }
                 return new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
