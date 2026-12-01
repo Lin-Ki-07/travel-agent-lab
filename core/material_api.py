@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from core.material_store import list_materials, save_material, list_folders, create_folder, material_plan_ids, set_material_plan
+from core.material_store import list_plan_materials
 from core.trip_store import list_saved_plans
 from core.material_reader import read_material
 
@@ -73,3 +74,10 @@ def post_folder(body: dict):
         return create_folder(body.get('name'))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get('/plans/{plan_id}')
+def get_plan_materials(plan_id: str):
+    if not any(plan['plan_id'] == plan_id for plan in list_saved_plans()):
+        raise HTTPException(status_code=404, detail='已保存旅程不存在')
+    return {'materials': list_plan_materials(plan_id)}

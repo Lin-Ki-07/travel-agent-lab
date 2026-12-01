@@ -37,3 +37,5 @@ export const saveMaterial = (data: MaterialInput, id?: string) => request<Materi
   id ? `/api/materials/${encodeURIComponent(id)}` : '/api/materials',
   { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) },
 )
+
+export const getPlanMaterials = (planId: string) => request<{ materials: Material[] }>(`/api/materials/plans/${encodeURIComponent(planId)}`)

@@ -154,3 +154,10 @@ def save_read_result(original, text, error, db_path=DB_PATH):
             if result.rowcount != 1:
                 raise ValueError('资料已修改，请重新读取')
     return get_material(original['id'], db_path)
+
+
+def list_plan_materials(plan_id, db_path=DB_PATH):
+    with closing(_connect(db_path)) as conn:
+        return [dict(row) for row in conn.execute("""SELECT m.* FROM materials m
+            JOIN material_plan_links l ON l.material_id = m.id
+            WHERE l.plan_id = ? ORDER BY m.updated_at DESC, m.id""", (plan_id,))]

@@ -1,0 +1,6 @@
+.plan-materials { margin-top: 20px; padding: 16px; border: 1px solid #dce3d8; border-radius: 12px; background: #fafbf7; color: #294b40; overflow-wrap: anywhere; }
+.plan-materials header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.plan-materials h3 { margin: 0; }
+.plan-materials details { padding: 12px 0; border-top: 1px solid #dce3d8; }
+.plan-materials summary { cursor: pointer; font-weight: 600; }
+.plan-material-text { white-space: pre-wrap; max-height: 320px; overflow: auto; }
