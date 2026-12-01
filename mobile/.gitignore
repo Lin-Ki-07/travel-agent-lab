@@ -21,3 +21,7 @@ android/key.properties
 android/keystore.properties
 *.apk
 *.aab
+
+# Ephemeral emulator-only secrets
+android/app/src/androidTest/assets/synthetic-fixture.json
+src/.sync-state-test.ts
