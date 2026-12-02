@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>旅行电脑 · 手机配对</title>
+<style nonce="__NONCE__">
+*{box-sizing:border-box}body{margin:0;background:#f5f3ec;color:#182e2b;font:18px system-ui,sans-serif}main{max-width:1140px;margin:32px auto;padding:24px;display:grid;grid-template-columns:minmax(360px,640px) 1fr;gap:32px;align-items:center}h1{font-size:30px}button{padding:16px 24px;border:0;border-radius:14px;background:#c9f469;color:#172b27;font:inherit;font-weight:700;cursor:pointer}button:disabled{opacity:.5}#qr{aspect-ratio:1;background:white;display:grid;place-items:center;padding:8px;border-radius:16px}#qr svg{width:100%;height:100%}#pin{font-family:monospace;line-height:1.7;overflow-wrap:anywhere}small{line-height:1.7;color:#53645f}#status{min-height:3em}@media(max-width:760px){main{display:block;margin:0}#qr{max-width:620px}section{margin-top:24px}}
+</style>
+<main><div id="qr">点击右侧按钮生成二维码</div><section><p>Travel Agent Lab</p><h1>连接你的手机</h1><p>手机打开「管理配对」，选择「扫描电脑二维码」，核对指纹后确认。</p><button id="generate">生成配对二维码</button><p id="status" role="status">生成后 180 秒内有效，过期可重新生成。</p><p>电脑证书指纹</p><p id="pin">生成后显示</p><small>当前使用 USB 数据通道，请保持手机连接电脑。二维码仅传递配对信息，不含行程。配对成功后，在手机点击「下载已选行程到手机」。<br>服务运行 30 分钟；电脑服务重启后需要重新配对。</small></section></main>
+<script nonce="__NONCE__">
+const qr=document.querySelector('#qr'),status=document.querySelector('#status'),button=document.querySelector('#generate'),pin=document.querySelector('#pin');
+let expires=0,polling=false;
+async function post(path){const r=await fetch(path,{method:'POST',headers:{'X-Pair-CSRF':'__NONCE__'},cache:'no-store'});if(!r.ok)throw Error();return r.json()}
+function clear(message){expires=0;qr.replaceChildren();qr.textContent=message;status.textContent=message;button.textContent='重新生成二维码'}
+button.onclick=async()=>{button.disabled=true;clear('正在生成…');try{const data=await post('/pair');const svg=new DOMParser().parseFromString(data.svg,'image/svg+xml').documentElement;qr.replaceChildren(document.importNode(svg,true));pin.textContent=data.fingerprint.match(/.{1,4}/g).join(' ');expires=data.expiresAt;status.textContent='请用手机 App 扫码，核对指纹后确认。';button.textContent='重新生成（旧码立即失效）'}catch{clear('生成失败，请确认电脑配对服务仍在运行。')}finally{button.disabled=false}};
+setInterval(()=>{if(!expires)return;const seconds=Math.ceil((expires-Date.now())/1000);if(seconds<=0)clear('二维码已过期，请重新生成。');else status.textContent='二维码剩余 '+seconds+' 秒，请在手机确认配对。'},1000);
+setInterval(async()=>{if(!expires||polling||button.disabled)return;polling=true;const generation=expires;try{const data=await post('/status');if(expires===generation&&!data.active)clear('此二维码已使用或失效；配对结果请查看手机。')}catch{if(expires===generation)clear('电脑服务已断开，请重启服务。')}finally{polling=false}},2000);
+window.addEventListener('pagehide',()=>{qr.replaceChildren();expires=0});
+</script></html>
