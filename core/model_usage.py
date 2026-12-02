@@ -4,15 +4,27 @@ import json
 import sqlite3
 from contextlib import closing
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
+
+from core.exceptions import LLMError
 
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "model_usage.db"
 request_id: ContextVar[str | None] = ContextVar("model_request_id", default=None)
 purpose: ContextVar[str] = ContextVar("model_purpose", default="cli.unspecified")
 conversation_id: ContextVar[str | None] = ContextVar("model_conversation_id", default=None)
+PENDING_REVIEW_AFTER = timedelta(hours=1)
+
+
+class UsageRecordingError(LLMError, RuntimeError):
+    """调用账本不可写；call_id 可用于排查可能已发生的模型消耗。"""
+
+    def __init__(self, stage: str, call_id: str):
+        self.stage = stage
+        self.call_id = call_id
+        super().__init__(f"模型调用记录{stage}失败（调用 ID：{call_id}）；请核对服务商用量后再重试")
 
 
 def _connect(path):
@@ -38,11 +50,14 @@ def _connect(path):
 
 def start_call(provider, model, db_path=None):
     call_id = uuid4().hex
-    with closing(_connect(db_path or DB_PATH)) as db, db:
-        db.execute("""INSERT INTO model_calls
-            (call_id,request_id,purpose,provider,requested_model,started_at,status,conversation_id)
-            VALUES (?,?,?,?,?,?,?,?)""", (call_id, request_id.get() or uuid4().hex,
-            purpose.get(), provider, model, datetime.now(timezone.utc).isoformat(), "pending", conversation_id.get()))
+    try:
+        with closing(_connect(db_path or DB_PATH)) as db, db:
+            db.execute("""INSERT INTO model_calls
+                (call_id,request_id,purpose,provider,requested_model,started_at,status,conversation_id)
+                VALUES (?,?,?,?,?,?,?,?)""", (call_id, request_id.get() or uuid4().hex,
+                purpose.get(), provider, model, datetime.now(timezone.utc).isoformat(), "pending", conversation_id.get()))
+    except (sqlite3.Error, OSError) as exc:
+        raise UsageRecordingError("开始", call_id) from exc
     return call_id
 
 
@@ -60,12 +75,26 @@ def finish_call(call_id, duration_ms, status, response=None, error_type=None, db
     for key in ("prompt_tokens_details", "completion_tokens_details"):
         if isinstance(raw.get(key), dict):
             details[key] = {k: _count(v) for k, v in raw[key].items() if _count(v) is not None}
-    with closing(_connect(db_path or DB_PATH)) as db, db:
-        db.execute("""UPDATE model_calls SET duration_ms=?,status=?,response_model=?,
-            error_type=?,input_tokens=?,output_tokens=?,total_tokens=?,usage_details=?
-            WHERE call_id=?""", (duration_ms, status, getattr(response, "model", None),
-            error_type, _count(raw.get("prompt_tokens")), _count(raw.get("completion_tokens")),
-            _count(raw.get("total_tokens")), json.dumps(details), call_id))
+    try:
+        with closing(_connect(db_path or DB_PATH)) as db, db:
+            cursor = db.execute("""UPDATE model_calls SET duration_ms=?,status=?,response_model=?,
+                error_type=?,input_tokens=?,output_tokens=?,total_tokens=?,usage_details=?
+                WHERE call_id=? AND status='pending'""", (duration_ms, status, getattr(response, "model", None),
+                error_type, _count(raw.get("prompt_tokens")), _count(raw.get("completion_tokens")),
+                _count(raw.get("total_tokens")), json.dumps(details), call_id))
+            if cursor.rowcount != 1:
+                raise UsageRecordingError("完成", call_id)
+    except (sqlite3.Error, OSError) as exc:
+        raise UsageRecordingError("完成", call_id) from exc
+
+
+def _flag_old_pending(items, now=None):
+    threshold = (now or datetime.now(timezone.utc)) - PENDING_REVIEW_AFTER
+    for item in items:
+        item["requires_reconciliation"] = (
+            item["status"] == "pending" and datetime.fromisoformat(item["started_at"]) <= threshold
+        )
+    return items
 
 
 def list_calls(request=None, limit=100, db_path=None):
@@ -76,23 +105,25 @@ def list_calls(request=None, limit=100, db_path=None):
         db.row_factory = sqlite3.Row
         rows = db.execute("""SELECT * FROM model_calls WHERE (? IS NULL OR request_id=?)
             ORDER BY started_at,call_id LIMIT ?""", (request, request, limit)).fetchall()
-    result = [dict(row) for row in rows]
+    result = _flag_old_pending([dict(row) for row in rows])
     for item in result:
         item["usage_details"] = json.loads(item["usage_details"]) if item["usage_details"] else None
     return result
 
 
 def conversation_usage(identifier, db_path=None):
+    threshold = (datetime.now(timezone.utc) - PENDING_REVIEW_AFTER).isoformat()
     with closing(_connect(db_path or DB_PATH)) as db:
         db.row_factory = sqlite3.Row
         summary = dict(db.execute("""SELECT COUNT(*) AS calls,
             COALESCE(SUM(input_tokens),0) AS input_tokens,
             COALESCE(SUM(output_tokens),0) AS output_tokens,
-            COALESCE(SUM(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL THEN 1 ELSE 0 END),0) AS unknown_calls
-            FROM model_calls WHERE conversation_id=?""", (identifier,)).fetchone())
+            COALESCE(SUM(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL THEN 1 ELSE 0 END),0) AS unknown_calls,
+            COALESCE(SUM(CASE WHEN status='pending' AND started_at<=? THEN 1 ELSE 0 END),0) AS reconciliation_calls
+            FROM model_calls WHERE conversation_id=?""", (threshold, identifier)).fetchone())
         rows = db.execute("SELECT * FROM model_calls WHERE conversation_id=? ORDER BY started_at DESC,call_id DESC LIMIT 100",
                           (identifier,)).fetchall()
-    calls = [dict(row) for row in rows]
+    calls = _flag_old_pending([dict(row) for row in rows])
     for item in calls:
         item["usage_details"] = json.loads(item["usage_details"]) if item["usage_details"] else None
     return {"summary": summary, "calls": calls, "truncated": summary["calls"] > len(calls)}

@@ -5,9 +5,10 @@ interface Call {
   call_id: string; request_id: string; purpose: string; requested_model: string
   input_tokens: number | null; output_tokens: number | null
   duration_ms: number | null; status: string; usage_details: Record<string, unknown> | null
+  requires_reconciliation: boolean
 }
 interface Usage {
-  summary: { calls: number; input_tokens: number; output_tokens: number; unknown_calls: number }
+  summary: { calls: number; input_tokens: number; output_tokens: number; unknown_calls: number; reconciliation_calls: number }
   calls: Call[]; truncated: boolean
 }
 const labels: Record<string, string> = { planning: '行程生成', requirement_parse: '需求解析',
@@ -47,12 +48,14 @@ export default function UsagePanel({ conversationId, busy }: { conversationId: s
       {error ? <p role="alert">{error}</p> : !usage ? <p>读取中…</p> : <>
         <p>输入 {tokens(usage.summary.input_tokens)} · 输出 {tokens(usage.summary.output_tokens)} Token · {usage.summary.calls} 次调用</p>
         {usage.summary.unknown_calls > 0 && <p>部分用量未知，以上仅合计已知用量。</p>}
+        {usage.summary.reconciliation_calls > 0 && <p role="status">有 {usage.summary.reconciliation_calls} 次调用长时间未完成记录，请核对服务商用量后再处理；不要直接按零用量结算。</p>}
         {!usage.summary.calls && <p>当前对话暂无调用记录</p>}
         {Array.from(groups, ([id, calls]) => <details key={id}><summary>请求 {id.slice(0, 8)} · {calls.length} 次调用</summary>
           {calls.map(call => <div className="usage-call" key={call.call_id}>
             <strong>{labels[call.purpose] ?? call.purpose} · {states[call.status] ?? call.status}</strong>
             <p>{call.requested_model}</p><p>输入 {tokens(call.input_tokens)} / 输出 {tokens(call.output_tokens)} Token</p>
             <p>{call.duration_ms === null ? '耗时未知' : `${(call.duration_ms / 1000).toFixed(2)} 秒`}</p>
+            {call.requires_reconciliation && <p>记录未完成，可能已产生服务商用量；调用 ID：{call.call_id}</p>}
             {call.usage_details && Object.keys(call.usage_details).length > 0 && <details><summary>用量明细（含服务商返回的缓存数据）</summary><pre>{JSON.stringify(call.usage_details, null, 2)}</pre></details>}
           </div>)}
         </details>)}

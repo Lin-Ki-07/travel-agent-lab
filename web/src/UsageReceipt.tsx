@@ -11,7 +11,7 @@ interface ReceiptCall {
 }
 
 interface ReceiptUsage {
-  summary: { calls: number; input_tokens: number; output_tokens: number; unknown_calls: number }
+  summary: { calls: number; input_tokens: number; output_tokens: number; unknown_calls: number; reconciliation_calls: number }
   calls: ReceiptCall[]
   truncated: boolean
 }
@@ -63,6 +63,7 @@ export default function UsageReceipt({ usage, createdAt, onClose }: { usage: Rec
           <div className="receipt-rule" />
           <div className="receipt-row receipt-total"><span>已知用量合计</span><strong>{(summary.input_tokens + summary.output_tokens).toLocaleString()}</strong></div>
           {summary.unknown_calls > 0 && <p className="receipt-note">有 {summary.unknown_calls} 次调用的用量未知，合计仅包含已知 Token。</p>}
+          {summary.reconciliation_calls > 0 && <p className="receipt-note">有 {summary.reconciliation_calls} 次调用记录未完成，需核对服务商用量。</p>}
           <div className="receipt-rule" />
           <div className="receipt-items-title">最近调用</div>
           {displayed.length ? displayed.map(call => <div className="receipt-item" key={call.call_id}>
