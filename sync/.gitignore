@@ -1,0 +1,9 @@
+runtime/
+__pycache__/
+*.pyc
+*.db*
+*.sqlite*
+*.pem
+*.key
+*.p12
+*.pfx
