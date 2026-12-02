@@ -347,3 +347,15 @@ RouteSnapshot末尾新增可选failure_kind：no_route表示明确无可用方�
 `POST /api/chat` 在加载行程后、创建模型客户端前，先尝试与 Web 相同的有限编辑地点匹配：明确编辑词之后的地点全名、去后缀简称或至少两字的最长连续片段。唯一活动返回既有 `edit_target`；多个活动（含跨日重复地点）返回 `clarify`；无法匹配或非编辑表达保留原模型分支。不写行程，不改变响应结构；有限匹配不代表通用语义理解。
 
 `POST /api/plans/{plan_id}/edit-draft` 将交通连接和使用原描述的单日结构校验放到模型建议之前；结构无效返回 422，不创建模型客户端。结构通过后才生成描述，再校验最终草案。草案生成仍不写库、不查询路线，确认保存行为不变。
+## v0.10.0 本机Web与手机只读同步
+
+独立同步服务，不属于主业务FastAPI端口。Web开发代理`/mobile-sync/*`→127.0.0.1:8766，启动见sync/README.md。
+
+- `GET /mobile-sync/session`：返回本机控制CSRF令牌，no-store，不用于手机认证。
+- `POST /mobile-sync/pair`：`{plan_ids: string[]}`，1至20个不同已保存ID；严格Origin/CSRF/Host检查，通过只读SQLite事务选择并建立USB反向通道后返回`{svg,fingerprint,expiresAt}`。二维码180秒、一次性，重新生成使旧码失效。
+- `POST /mobile-sync/selection`：同样的选择输入和安全检查，刷新内存快照；返回`{count}`，不要求已有手机令牌、不自动写手机。不刷新配对窗口。
+- `POST /mobile-sync/status`：返回`{active}`表示当前配对窗口可用，不代表手机已成功保存资料。
+- 手机`POST /pair`：沿用一次性秘密换原生设备令牌。
+- 手机`GET /sync/collection`：必须Bearer认证，返回`{protocol_version:1,collection_version:1,plans:[...]}`。每份plan含`protocol_version/schema_version:1,plan_id,revision,read_only:true,itinerary`；只有明确选中项，最多8MiB。只读服务不暴露业务API或PUT上传接口。
+
+手机检查只预览；用户确认后以一次SQLite更新合并整个批次，按plan_id更新，未选中资料不删除。网络/校验/本地保存失败保留旧资料。电脑快照更新仅由Web显式选择动作触发，不自动重新查询地图/天气或模型。资料、令牌、二维码不得记录在访问日志中。
