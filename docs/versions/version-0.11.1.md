@@ -14,3 +14,7 @@
 新增针对调用前失败、完成写入失败、记录缺失及陈旧 pending 的离线测试。`python -m unittest discover -s tests -q` 通过 135 项，`npm --prefix web test` 通过 27 项，前端 build、lint 与 `git diff --check` 通过。后端测试仍出现既有的未关闭数据库连接 ResourceWarning；不影响本次通过结论，需另行定位。
 
 一次真实 DeepSeek 短请求成功，SDK 回报 `deepseek-flash`，本地调用记录为输入 38、输出 11、合计 49 Token，状态 succeeded。此前沙箱网络阻断的一次尝试留下 failed 记录；该次用量未知。作者提供的 DeepSeek 控制台截图显示 `deepseek-flash` 在对应时段有 1 次 API 请求、49 Token，与本地成功调用的请求数和总 Token 相符。截图未分别显示输入与输出 Token，故 38/11 拆分尚未独立核对；也未提供逐请求 ID，结论限于该时段的汇总对照。浏览器实际显示未核对，暂无自动补偿或积分结算。当前仅适用于本地单用户原型。
+
+## 2026-12-02 合并状态补记
+
+上文“未合并”是实施时快照。`v0.11.1` 已随 `1024e84` 进入本地 `main`，未推送、打标签或发布。合并后的主后端 135 项、Web 27 项测试和构建/lint 通过；同步 Python 全套测试因缺少 `qrcode` 尚未通过重跑。`v0.11.1` 仍不是商业积分账本。
