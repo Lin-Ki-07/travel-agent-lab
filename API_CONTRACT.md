@@ -372,6 +372,43 @@ RouteSnapshot末尾新增可选failure_kind：no_route表示明确无可用方�
 
 调用目的标记material_relevance；一般模型失败作为relevance_failed返回，其他成功资料保留；用量账本失败中止整次请求502，配置错误502，错误详情不回显。max_calls统计generate次数，SDK重试仍属客户端策略，非HTTP请求数保证。网页、规划接线及真实模型语义效果尚未验收；GET不触发该操作。
 
+### 显式资料分析与独立计数
+
+`POST /api/materials/analyze` 串联相关性检索、仅相关ID配对和保守计数。独立于原retrieve接口，网页尚未接入，不在GET、收藏、读取或关联时自动调用。
+
+输入沿用 `trip`、可选 `plan_id` / `selected_material_ids` 的范围并集规则，显式选择最多100个ID；关联与选择合计超过100份候选返回422，不静默截断。以下六个限制全部必填，拒绝布尔值、字符串数字和未知顶层字段：
+
+| 字段 | 整数范围 |
+| --- | --- |
+| max_relevance_calls / max_pair_calls | 分别0—10 |
+| max_relevance_input_chars / max_pair_input_chars | 分别1—20000 |
+| max_relevance_output_chars / max_pair_output_chars | 分别1—4000 |
+
+两阶段额度不挪用，总generate次数不超过两者之和；不是底层HTTP次数、Token或费用保证，SDK重试沿用客户端策略。范围/参数错误422，未知旅程或选择资料404；空候选、全不可读、零相关性额度或全部输入超长时不创建模型客户端。
+
+返回JSON结构（嵌套元组均为数组）：
+
+```json
+{
+  "retrieval": {"snippets": [], "excluded": []},
+  "pair_batch": {"pairs": [], "excluded": [], "attempted_calls": 0},
+  "count": {
+    "independent_count": 0,
+    "reason": null,
+    "relations": {"groups": [], "pairs": [], "excluded": []},
+    "excluded": []
+  },
+  "relevance_calls": 0,
+  "pair_calls": 0
+}
+```
+
+`retrieval` 沿用retrieve输出和原始排除原因。`pairs`项为 `{left_id,right_id,result:{assessment,reason,excluded}}`；明确assessment包含输入双方ID、status、left_quotes/right_quotes，引用为各自正文原文，uncertain引用为空；未判断assessment为null并保留原因。`groups`项为 `{material_ids,status,conflict_pairs}`，status为same_article声明组、conflict或unresolved单份。组内“不同信息”声明造成冲突，不自动选边。
+
+`independent_count` 仅描述本次已采用的相关资料集，多个片段同ID只计一次。同篇计一组；所有相关对明确且无冲突才返回条件性整数，否则为null，reason为relation_unresolved或relation_conflict。0/1份无需关系调用。同篇传递组内缺失/待判断也不确认精确数。数量不代表候选全集已判断，必须结合retrieval.excluded中的失败、超限和待判断原因使用；count.excluded中的no_relevance_evidence只表示本次未纳入，不断言无关。未读/失败/空正文原排除原因保留；不据数量达3声称覆盖充分、事实可靠或停止补查。
+
+相关性单份模型失败保留relevance_failed并继续；关系调用失败保留pair_failed，后续对为pair_not_run_after_failure，不追加调用。非法输出、超长响应和待判断保留对应对的状态。账本故障或配置错误中止整次请求502，错误内容不回显。用量目的material_analysis，响应带X-Request-ID；返回两阶段实际generate次数，关系阶段与pair_batch.attempted_calls一致。不自动读取、补搜、创建/修改收藏关联或保存行程。只使用本次候选/需求内存副本，没有持久化引用快照。真实关系语义尚未验收。
+
 - `GET /api/materials/{id}/plans` 返回 `{ "plans": [...] }`，仅列仍存在的已保存旅程摘要。
 - `PUT /api/materials/{id}/plans/{plan_id}` 输入 `{ "linked": true/false }`，返回最新关联旅程；必须为布尔值，否则422。关联未知旅程/资料404；取消不存在的关联幂等成功，允许取消已删除旅程的残留关系。
 - 独立多对多关联表不改动资料或行程，关联不触发读取/外部服务。已删除旅程的残留ID仅被隐藏，暂未做跨库清理。

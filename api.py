@@ -8,6 +8,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError, BaseModel, Field, ConfigDict, StrictStr
 from core.material_store import list_material_candidates, DB_PATH as MATERIAL_DB_PATH
 from core.material_retrieval import retrieve_material_snippets
+from core.material_analysis import analyze_materials
 from core.trip_input import parse_trip_request
 
 from agents.conversation_agent import ConversationAgent
@@ -57,7 +58,8 @@ async def model_request_context(request, call_next):
     path = request.url.path
     label = {"/api/plans": "planning", "/api/plans/parse": "requirement_parse",
              "/api/chat": "conversation",
-             "/api/materials/retrieve": "material_relevance"}.get(path, "other")
+             "/api/materials/retrieve": "material_relevance",
+             "/api/materials/analyze": "material_analysis"}.get(path, "other")
     if path.endswith("/edit-draft"):
         label = "edit_description"
     purpose_token = purpose.set(label)
@@ -113,8 +115,20 @@ class MaterialRetrievalRequest(BaseModel):
     max_output_chars: int = Field(strict=True, ge=1, le=4000)
 
 
-@app.post('/api/materials/retrieve')
-def retrieve_saved_materials(body: MaterialRetrievalRequest):
+class MaterialAnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    trip: dict[str, StrictStr]
+    plan_id: StrictStr | None = None
+    selected_material_ids: list[StrictStr] = Field(default_factory=list, max_length=100)
+    max_relevance_calls: int = Field(strict=True, ge=0, le=10)
+    max_pair_calls: int = Field(strict=True, ge=0, le=10)
+    max_relevance_input_chars: int = Field(strict=True, ge=1, le=20000)
+    max_relevance_output_chars: int = Field(strict=True, ge=1, le=4000)
+    max_pair_input_chars: int = Field(strict=True, ge=1, le=20000)
+    max_pair_output_chars: int = Field(strict=True, ge=1, le=4000)
+
+
+def _material_scope(body):
     try:
         request = parse_trip_request(body.trip)
         if body.plan_id is not None:
@@ -128,21 +142,45 @@ def retrieve_saved_materials(body: MaterialRetrievalRequest):
         raise HTTPException(status_code=404, detail='选择的资料不存在，请刷新后重试') from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return request, candidates
 
-    class LazyModel:
-        client = None
 
-        def generate(self, messages, system_prompt):
-            if self.client is None:
-                self.client = create_llm()
-            return self.client.generate(messages, system_prompt=system_prompt)
+class _LazyMaterialModel:
+    def __init__(self):
+        self.client = None
 
+    def generate(self, messages, system_prompt):
+        if self.client is None:
+            self.client = create_llm()
+        return self.client.generate(messages, system_prompt=system_prompt)
+
+
+@app.post('/api/materials/retrieve')
+def retrieve_saved_materials(body: MaterialRetrievalRequest):
+    request, candidates = _material_scope(body)
     try:
         result = retrieve_material_snippets(
-            request, candidates, LazyModel(), max_calls=body.max_calls,
+            request, candidates, _LazyMaterialModel(), max_calls=body.max_calls,
             max_input_chars=body.max_input_chars, max_output_chars=body.max_output_chars)
     except (ValueError, LLMError) as exc:
         raise HTTPException(status_code=502, detail='资料检索服务不可用，请核对配置或用量后重试') from exc
+    return asdict(result)
+
+
+@app.post('/api/materials/analyze')
+def analyze_saved_materials(body: MaterialAnalysisRequest):
+    request, candidates = _material_scope(body)
+    if len(candidates) > 100:
+        raise HTTPException(status_code=422, detail='单次最多分析100份候选资料，请缩小范围')
+    try:
+        result = analyze_materials(request, candidates, _LazyMaterialModel(),
+            max_relevance_calls=body.max_relevance_calls, max_pair_calls=body.max_pair_calls,
+            max_relevance_input_chars=body.max_relevance_input_chars,
+            max_relevance_output_chars=body.max_relevance_output_chars,
+            max_pair_input_chars=body.max_pair_input_chars,
+            max_pair_output_chars=body.max_pair_output_chars)
+    except (ValueError, LLMError) as exc:
+        raise HTTPException(status_code=502, detail='资料分析服务不可用，请核对配置或用量后重试') from exc
     return asdict(result)
 
 
