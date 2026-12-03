@@ -1,6 +1,7 @@
 from copy import deepcopy
 from dataclasses import replace
-from itertools import permutations
+from datetime import date
+from itertools import combinations, permutations
 import json
 import unittest
 from unittest.mock import Mock
@@ -8,7 +9,9 @@ from unittest.mock import Mock
 from core.material_identity import (group_material_content, parse_material_pair_assessment,
                                     assess_material_pair, assess_material_pairs, PAIR_SYSTEM_PROMPT,
                                     MaterialPairComparison, MaterialPairResult,
-                                    resolve_material_relations)
+                                    resolve_material_relations, count_independent_materials)
+from core.material_retrieval import MaterialSnippet, retrieve_material_snippets
+from core.trip_models import TripRequest
 from core.exceptions import LLMError
 from core.model_usage import UsageRecordingError
 
@@ -368,3 +371,137 @@ class MaterialRelationResolutionTests(unittest.TestCase):
             self.assertEqual(result.pairs, batch.pairs)
             self.assertEqual(len(result.groups), 4)
             self.assertEqual(model.generate.call_count, int(max_calls > 0))
+
+
+class MaterialIndependentCountTests(unittest.TestCase):
+    def setUp(self):
+        self.items = [material(identifier, f'青岛体验{identifier}。', title=f'标题{identifier}',
+                               url=f'https://example.com/{identifier}') for identifier in 'abcd']
+
+    def snippets(self, ids):
+        return [MaterialSnippet(item['id'], item['title'], item['read_text'], item['url'])
+                for item in self.items if item['id'] in ids]
+
+    def pair(self, left, right, status):
+        by_id = {item['id']: item for item in self.items}
+        assessment = parse_material_pair_assessment(json.dumps(dict(status=status,
+            left_quotes=[] if status == 'uncertain' else [by_id[left]['read_text']],
+            right_quotes=[] if status == 'uncertain' else [by_id[right]['read_text']])),
+            by_id[left], by_id[right])
+        return MaterialPairComparison(left, right, MaterialPairResult(assessment=assessment))
+
+    def test_zero_one_two_three_relevant_articles_and_duplicate_snippets(self):
+        for size in range(4):
+            ids = 'abcd'[:size]
+            snippets = self.snippets(ids)
+            snippets += snippets[:1] * 3
+            pairs = [self.pair(left, right, 'distinct_information')
+                     for left, right in combinations(ids, 2)]
+            result = count_independent_materials(self.items, snippets, pairs)
+            self.assertEqual(result.independent_count, size)
+            self.assertIsNone(result.reason)
+            self.assertEqual([e.material_id for e in result.excluded], list('abcd'[size:]))
+
+    def test_reprints_count_once_and_keep_all_ids_sources_and_inputs(self):
+        snippets = self.snippets('abc')
+        pairs = [self.pair(left, right, 'same_article') for left, right in combinations('abc', 2)]
+        before = deepcopy((self.items, snippets, pairs))
+        result = count_independent_materials(self.items, snippets, pairs)
+        self.assertEqual(result.independent_count, 1)
+        self.assertEqual(result.relations.groups[0].material_ids, ('a', 'b', 'c'))
+        self.assertEqual(result.relations.pairs, tuple(pairs))
+        self.assertEqual((self.items, snippets, pairs), before)
+
+    def test_duplicate_group_and_separate_information_count_two(self):
+        pairs = [self.pair('a', 'b', 'same_article'), self.pair('a', 'c', 'distinct_information'),
+                 self.pair('b', 'c', 'distinct_information')]
+        result = count_independent_materials(self.items, self.snippets('abc'), pairs)
+        self.assertEqual(result.independent_count, 2)
+        self.assertEqual([g.material_ids for g in result.relations.groups], [('a', 'b'), ('c',)])
+
+    def test_unknown_missing_failed_and_budget_limited_pairs_block_exact_count(self):
+        for last in [None, self.pair('b', 'c', 'uncertain')] + [MaterialPairComparison(
+                'b', 'c', MaterialPairResult(reason=reason)) for reason in
+                ('pair_failed', 'pair_call_limit', 'pair_input_too_long',
+                 'invalid_pair_output', 'pair_output_too_long', 'pair_not_run_after_failure')]:
+            pairs = [self.pair('a', 'b', 'distinct_information'),
+                     self.pair('a', 'c', 'distinct_information')]
+            if last:
+                pairs.append(last)
+            result = count_independent_materials(self.items, self.snippets('abc'), pairs)
+            self.assertIsNone(result.independent_count)
+            self.assertEqual(result.reason, 'relation_unresolved')
+            self.assertEqual(len(result.relations.pairs), 3)
+        chain = [self.pair('a', 'b', 'same_article'), self.pair('b', 'c', 'same_article')]
+        result = count_independent_materials(self.items, self.snippets('abc'), chain)
+        self.assertIsNone(result.independent_count)
+        self.assertEqual(result.reason, 'relation_unresolved')
+
+    def test_conflict_blocks_count_regardless_of_pair_order(self):
+        pairs = [self.pair('a', 'b', 'same_article'), self.pair('b', 'c', 'same_article'),
+                 self.pair('a', 'c', 'distinct_information')]
+        for order in permutations(pairs):
+            result = count_independent_materials(self.items, self.snippets('abc'), list(order))
+            self.assertIsNone(result.independent_count)
+            self.assertEqual(result.reason, 'relation_conflict')
+            self.assertEqual(result.relations.groups[0].conflict_pairs, (('a', 'c'),))
+
+    def test_irrelevant_records_cannot_bridge_or_conflict_with_relevant_articles(self):
+        pairs = [self.pair('a', 'b', 'same_article'), self.pair('b', 'c', 'same_article'),
+                 self.pair('a', 'c', 'distinct_information')]
+        result = count_independent_materials(self.items, self.snippets('ac'), pairs)
+        self.assertEqual(result.independent_count, 2)
+        self.assertEqual([g.material_ids for g in result.relations.groups], [('a',), ('c',)])
+        self.assertEqual([e.material_id for e in result.excluded], ['b', 'd'])
+
+    def test_unread_and_missing_relevance_are_excluded_without_inventing_relevance(self):
+        self.items[0]['read_status'] = 'unread'
+        self.items[1]['read_status'] = 'failed'
+        self.items[2]['read_text'] = ' '
+        result = count_independent_materials(self.items, [], [])
+        self.assertEqual(result.independent_count, 0)
+        self.assertEqual([e.reason for e in result.excluded],
+                         ['unread', 'read_failed', 'empty_read_text', 'no_relevance_evidence'])
+        self.assertEqual(count_independent_materials([], [], []).independent_count, 0)
+
+    def test_out_of_scope_unread_forged_or_stale_snippets_and_pairs_rejected(self):
+        snippet = self.snippets('a')[0]
+        for changes in ({'material_id': 'missing'}, {'text': '伪造'}, {'text': ' '},
+                        {'title': '旧标题'}, {'source_url': 'https://wrong.example'}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                count_independent_materials(self.items, [replace(snippet, **changes)], [])
+        pair = self.pair('a', 'b', 'same_article')
+        self.items[0]['read_status'] = 'unread'
+        with self.assertRaises(ValueError):
+            count_independent_materials(self.items, [snippet], [])
+        self.items[0]['read_status'] = 'ready'
+        self.items[0]['read_text'] = '编辑后的正文。'
+        with self.assertRaises(ValueError):
+            count_independent_materials(self.items, [snippet], [])
+        with self.assertRaises(ValueError):
+            count_independent_materials(self.items, [], [pair])
+
+    def test_retrieval_pair_batch_and_count_injected_model_pipeline(self):
+        relevance_model = Mock()
+        relevance_model.generate.side_effect = [json.dumps(dict(status='relevant', quotes=[
+            item['read_text'], item['read_text']])) for item in self.items[:3]] + [
+            json.dumps(dict(status='irrelevant', quotes=[]))]
+        before = deepcopy(self.items)
+        retrieval = retrieve_material_snippets(TripRequest(destination='青岛',
+            start_date=date(2026, 12, 10), days=3), self.items, relevance_model,
+            max_calls=4, max_input_chars=20000, max_output_chars=4000)
+        related_ids = {snippet.material_id for snippet in retrieval.snippets}
+        relation_model = Mock()
+        relation_model.generate.side_effect = [json.dumps(dict(status=status,
+            left_quotes=[self.items[left]['read_text']], right_quotes=[self.items[right]['read_text']]))
+            for left, right, status in [(0, 1, 'same_article'), (0, 2, 'distinct_information'),
+                                        (1, 2, 'distinct_information')]]
+        batch = assess_material_pairs([item for item in self.items if item['id'] in related_ids],
+            relation_model, max_calls=3, max_input_chars=20000, max_output_chars=4000)
+        result = count_independent_materials(self.items, retrieval.snippets, list(batch.pairs))
+        self.assertEqual(result.independent_count, 2)
+        self.assertEqual(relevance_model.generate.call_count, 4)
+        self.assertEqual(batch.attempted_calls, 3)
+        self.assertEqual(relation_model.generate.call_count, 3)
+        self.assertEqual([e.material_id for e in result.excluded], ['d'])
+        self.assertEqual(self.items, before)

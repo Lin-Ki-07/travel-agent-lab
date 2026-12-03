@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from itertools import combinations
 import json
 
-from core.material_retrieval import ExcludedMaterial, filter_readable_materials
+from core.material_retrieval import ExcludedMaterial, MaterialSnippet, filter_readable_materials
 from core.exceptions import LLMError
 from core.message import Message
 from core.model_usage import UsageRecordingError
@@ -277,6 +277,54 @@ def resolve_material_relations(candidates: list[dict],
         status = 'conflict' if conflict_pairs else 'same_article' if len(members) > 1 else 'unresolved'
         groups.append(MaterialRelationGroup(tuple(members), status, conflict_pairs))
     return MaterialRelationResolution(tuple(groups), pairs, tuple(excluded))
+
+
+@dataclass(frozen=True)
+class MaterialIndependentCount:
+    independent_count: int | None
+    reason: str | None
+    relations: MaterialRelationResolution
+    excluded: tuple[ExcludedMaterial, ...]
+
+
+def count_independent_materials(candidates: list[dict], snippets: list[MaterialSnippet],
+                                comparisons: list[MaterialPairComparison]) -> MaterialIndependentCount:
+    """Count scoped, relevant articles only when all pair claims are resolved.
+
+    Snippets must come from relevance retrieval for the current trip and body
+    versions. Their IDs, text and source metadata are checked; this is not a
+    new semantic relevance evaluation. Multiple quotes from one ID count once.
+    Revalidate scoped comparisons before projecting to relevant records, so
+    irrelevant records cannot bridge same-article groups or create conflicts.
+    Any conflict or unknown pair among relevant records blocks an exact count,
+    including unknown pairs inside a transitive same-article group. Zero/one
+    relevant records need no pair evidence. Counts are conditional on upstream
+    model claims, not proof of authorship, factual accuracy or coverage. No
+    search decision, client creation or storage access is performed here.
+    """
+    scoped = resolve_material_relations(candidates, comparisons)
+    readable, _ = filter_readable_materials(candidates)
+    by_id = {item['id']: item for item in readable}
+    relevant_ids = set()
+    for snippet in snippets:
+        item = by_id.get(snippet.material_id)
+        if (item is None or not isinstance(snippet.text, str) or not snippet.text.strip()
+                or snippet.text not in item['read_text']
+                or snippet.title != item.get('title', '')
+                or snippet.source_url != item.get('url', '')):
+            raise ValueError('相关片段必须对应当前范围内可读资料的原文及来源')
+        relevant_ids.add(snippet.material_id)
+    relevant = [item for item in readable if item['id'] in relevant_ids]
+    relations = resolve_material_relations(relevant, [pair for pair in scoped.pairs
+        if pair.left_id in relevant_ids and pair.right_id in relevant_ids])
+    excluded = scoped.excluded + tuple(ExcludedMaterial(item['id'], 'no_relevance_evidence')
+        for item in readable if item['id'] not in relevant_ids)
+    if any(group.status == 'conflict' for group in relations.groups):
+        return MaterialIndependentCount(None, 'relation_conflict', relations, excluded)
+    if any(pair.result.assessment is None or pair.result.assessment.status == 'uncertain'
+           for pair in relations.pairs):
+        return MaterialIndependentCount(None, 'relation_unresolved', relations, excluded)
+    return MaterialIndependentCount(len(relations.groups), None, relations, excluded)
 
 
 @dataclass(frozen=True)
