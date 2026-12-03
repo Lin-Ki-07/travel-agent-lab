@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { listMaterials, saveMaterial, listFolders, createFolder, readMaterial, type MaterialFolder, type Material, type MaterialInput } from './materialApi'
+import { DuplicateMaterialError, listMaterials, saveMaterial, listFolders, createFolder, readMaterial, type MaterialFolder, type Material, type MaterialInput } from './materialApi'
 import './MaterialLibrary.css'
 import MaterialPlans from './MaterialPlans'
 import type { SavedPlanSummary } from './api'
@@ -29,6 +29,7 @@ export default function MaterialLibrary({ hidden, onTrips, plans }: { hidden: bo
   const [filter, setFilter] = useState('all')
   const [editor, setEditor] = useState<{ id?: string; value: MaterialInput } | null>(null)
   const [saving, setSaving] = useState(false)
+  const [duplicate, setDuplicate] = useState<Material | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const submitting = useRef(false)
@@ -64,7 +65,7 @@ export default function MaterialLibrary({ hidden, onTrips, plans }: { hidden: bo
   }, [editor])
   function openEditor(item?: Material) {
     trigger.current = document.activeElement as HTMLElement
-    setNotice('')
+    setNotice(''); setDuplicate(null); setError('')
     setEditor({ id: item?.id, value: item ? { title: item.title, url: item.url, content: item.content, notes: item.notes, folder_id: item.folder_id } : { ...empty, folder_id: folders.some(folder => folder.id === folderFilter) ? folderFilter : null } })
   }
   function closeEditor() {
@@ -74,14 +75,17 @@ export default function MaterialLibrary({ hidden, onTrips, plans }: { hidden: bo
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!editor || submitting.current) return
-    submitting.current = true; setSaving(true); setError('')
+    submitting.current = true; setSaving(true); setError(''); setDuplicate(null)
     try {
       const saved = await saveMaterial(editor.value, editor.id)
       setItems(current => [saved, ...current.filter(item => item.id !== saved.id)])
       setSelectedId(saved.id); setQuery(''); setFilter('all'); setFolderFilter(saved.folder_id ?? 'unfiled')
       dialog.current?.close(); setEditor(null); trigger.current?.focus()
       setNotice('资料已保存，刷新后仍可找回。')
-    } catch (caught) { setError(message(caught)) }
+    } catch (caught) {
+      if (caught instanceof DuplicateMaterialError) setDuplicate(caught.material)
+      else setError(message(caught))
+    }
     finally { submitting.current = false; setSaving(false) }
   }
   async function addFolder(event: FormEvent) {
@@ -172,6 +176,15 @@ export default function MaterialLibrary({ hidden, onTrips, plans }: { hidden: bo
           {field === 'content' || field === 'notes' ? <textarea rows={field === 'content' ? 6 : 3} value={editor.value[field]} maxLength={field === 'content' ? 100000 : 10000} disabled={saving} onChange={event => setEditor({ ...editor, value: { ...editor.value, [field]: event.target.value } })} />
             : <input autoFocus={field === 'title'} required={field === 'title'} type={field === 'url' ? 'url' : 'text'} maxLength={field === 'title' ? 200 : 4096} value={editor.value[field]} disabled={saving} onChange={event => setEditor({ ...editor, value: { ...editor.value, [field]: event.target.value } })} />}</label>)}
         <small>链接和正文至少填写一项。</small>{error && <p className="ml-error" role="alert">{error}</p>}
+        {duplicate && <div role="alert" className="ml-error">该链接已收藏。<button type="button" onClick={() => {
+          setItems(current => {
+            const result = current.some(item => item.id === duplicate.id) ? current.map(item => item.id === duplicate.id ? duplicate : item) : [...current, duplicate]
+            return result.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id))
+          })
+          setSelectedId(duplicate.id); setQuery(''); setFilter('all'); setFolderFilter('all')
+          dialog.current?.close(); setEditor(null); setDuplicate(null); setNotice('已打开原有收藏，未修改资料。')
+          trigger.current?.focus()
+        }}>查看已有资料</button></div>}
         <div className="ml-dialog-actions"><button type="button" disabled={saving} onClick={closeEditor}>取消</button><button className="ml-primary" disabled={saving}>{saving ? '保存中…' : '保存资料'}</button></div>
       </form>
     </dialog>}

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from core.material_store import list_materials, save_material, list_folders, create_folder, material_plan_ids, set_material_plan
-from core.material_store import list_plan_materials
+from core.material_store import list_plan_materials, DuplicateMaterialError
 from core.trip_store import list_saved_plans
 from core.material_reader import read_material
 
@@ -49,6 +49,8 @@ def get_materials():
 def create_material(body: dict):
     try:
         return save_material(body)
+    except DuplicateMaterialError as exc:
+        raise HTTPException(status_code=409, detail={'code': 'duplicate_url', 'material': exc.material}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -57,6 +59,8 @@ def create_material(body: dict):
 def edit_material(material_id: str, body: dict):
     try:
         return save_material(body, material_id)
+    except DuplicateMaterialError as exc:
+        raise HTTPException(status_code=409, detail={'code': 'duplicate_url', 'material': exc.material}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except KeyError as exc:

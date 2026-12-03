@@ -76,3 +76,36 @@ class MaterialTests(unittest.TestCase):
             self.assertEqual(client.put(f'/api/materials/{material_id}', json={'title': '修改', 'content': '正文'}).status_code, 200)
             self.assertEqual(client.get('/api/materials').json()['materials'][0]['title'], '修改')
             self.assertEqual(client.put('/api/materials/missing', json={'title': '未知', 'content': '正文'}).status_code, 404)
+
+    def test_duplicate_link_conflict_preserves_record_and_concurrent_create(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from core.material_store import DuplicateMaterialError, get_material, save_read_result, set_material_plan, material_plan_ids
+        original = save_material({'title':'原资料','url':'https://example.com/a','content':'正文','notes':'备注'}, db_path=self.db)
+        original = save_read_result(original, '已读取正文', '', self.db)
+        set_material_plan(original['id'], 'trip', True, self.db)
+        with self.assertRaises(DuplicateMaterialError):
+            save_material({'title':'重复','url':' https://example.com/a ','notes':'不能覆盖'}, db_path=self.db)
+        self.assertEqual(get_material(original['id'], self.db), original)
+        self.assertEqual(material_plan_ids(original['id'], self.db), ['trip'])
+        other = save_material({'title':'其他','content':'文字'}, db_path=self.db)
+        with self.assertRaises(DuplicateMaterialError):
+            save_material({'title':'其他','url':original['url']}, other['id'], self.db)
+        self.assertEqual(get_material(other['id'], self.db), other)
+        self.assertEqual(save_material({'title':'正常编辑','url':original['url']}, original['id'], self.db)['title'], '正常编辑')
+        def create(_):
+            try:
+                return save_material({'title':'并发','url':'https://example.com/concurrent'}, db_path=self.db)['id']
+            except DuplicateMaterialError:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(value is not None for value in pool.map(create, range(2))), 1)
+
+    def test_api_duplicate_returns_existing_material(self):
+        app = FastAPI(); app.include_router(router)
+        with patch('core.material_api.save_material', side_effect=lambda data, material_id=None: save_material(data, material_id, self.db)), TestClient(app) as client:
+            original = client.post('/api/materials', json={'title':'原资料','url':'https://example.com/a'}).json()
+            duplicate = client.post('/api/materials', json={'title':'重复','url':original['url']})
+            self.assertEqual(duplicate.status_code, 409)
+            self.assertEqual(duplicate.json()['detail'], {'code':'duplicate_url','material':original})
+            other = client.post('/api/materials', json={'title':'其他','content':'文字'}).json()
+            self.assertEqual(client.put('/api/materials/'+other['id'],json={'title':'改链接','url':original['url']}).status_code, 409)

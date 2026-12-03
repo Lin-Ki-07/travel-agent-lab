@@ -105,11 +105,26 @@ def list_materials(db_path=DB_PATH):
         return [dict(row) for row in conn.execute('SELECT * FROM materials ORDER BY updated_at DESC, id')]
 
 
+class DuplicateMaterialError(ValueError):
+    def __init__(self, material):
+        super().__init__('该链接已收藏')
+        self.material = material
+
+
 def save_material(data, material_id=None, db_path=DB_PATH):
     values = _validate(data)
     now = datetime.now(timezone.utc).isoformat()
     with closing(_connect(db_path)) as conn:
         with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            if material_id is not None and not conn.execute('SELECT 1 FROM materials WHERE id=?', (material_id,)).fetchone():
+                raise KeyError(material_id)
+            # Unchanged links remain editable, including legacy duplicate records.
+            previous_url = conn.execute('SELECT url FROM materials WHERE id=?', (material_id,)).fetchone() if material_id else None
+            if values['url'] and (previous_url is None or previous_url['url'] != values['url']):
+                duplicate = conn.execute('SELECT * FROM materials WHERE url=? ORDER BY created_at,id LIMIT 1', (values['url'],)).fetchone()
+                if duplicate:
+                    raise DuplicateMaterialError(dict(duplicate))
             if 'folder_id' in data:
                 folder_id = data['folder_id']
             elif material_id is not None:

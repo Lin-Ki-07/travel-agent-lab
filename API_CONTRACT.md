@@ -355,3 +355,7 @@ RouteSnapshot末尾新增可选failure_kind：no_route表示明确无可用方�
 - `PUT /api/materials/{id}`：完整替换可编辑字段；成功200，不存在404。
 - 标题必填且最多200字符；url/content至少一项非空，url仅HTTP/HTTPS且不含账号密码；正文最多100000字符、备注10000字符、URL4096字符。错误422。
 - 返回字段另含 `id`、`created_at`、`updated_at`。数据保存在本机 `data/materials.db`，不与行程库混写。保存/列表不发起网页读取、模型或搜索调用；读取需显式调用read接口，关联使用plans接口。
+
+### 同链接收藏冲突
+
+POST /api/materials 或 PUT /api/materials/{id} 的新链接与已有资料完整URL（去首尾空白）相同时，返回409，detail为 {code: "duplicate_url", material: 已有资料对象}。事务内串行检查防止并发重复新增；不更改原记录、时间或关联。原链接未变化的编辑保留兼容性，旧重复不自动合并。空URL的文本收藏不受此规则限制。

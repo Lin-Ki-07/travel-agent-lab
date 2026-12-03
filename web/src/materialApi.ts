@@ -21,9 +21,15 @@ export const setMaterialPlan = (id: string, planId: string, linked: boolean) => 
 export type MaterialInput = Pick<Material, 'title' | 'url' | 'content' | 'notes' | 'folder_id'>
 export interface MaterialFolder { id: string; name: string }
 
+export class DuplicateMaterialError extends Error {
+  readonly material: Material
+  constructor(material: Material) { super('该链接已收藏'); this.material = material }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
   const body = await response.json().catch(() => null)
+  if (response.status === 409 && body?.detail?.code === 'duplicate_url' && body.detail.material?.id) throw new DuplicateMaterialError(body.detail.material)
   if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `资料请求失败（${response.status}）`)
   return body as T
 }
