@@ -56,3 +56,41 @@ export const retrievePlanMaterials = (planId: string, trip: Record<string, strin
     body: JSON.stringify({ plan_id: planId, trip, max_calls: 3,
       max_input_chars: 20000, max_output_chars: 4000 }),
   })
+
+export interface MaterialPairComparison {
+  left_id: string
+  right_id: string
+  result: {
+    assessment: {
+      left_id: string; right_id: string
+      status: 'same_article' | 'distinct_information' | 'uncertain'
+      left_quotes: string[]; right_quotes: string[]
+    } | null
+    reason: string | null
+    excluded: MaterialRetrievalResult['excluded']
+  }
+}
+export interface MaterialRelationGroup {
+  material_ids: string[]
+  status: 'same_article' | 'conflict' | 'unresolved'
+  conflict_pairs: [string, string][]
+}
+export interface MaterialAnalysisResult {
+  retrieval: MaterialRetrievalResult
+  pair_batch: { pairs: MaterialPairComparison[]; excluded: MaterialRetrievalResult['excluded']; attempted_calls: number }
+  count: {
+    independent_count: number | null
+    reason: 'relation_unresolved' | 'relation_conflict' | null
+    relations: { groups: MaterialRelationGroup[]; pairs: MaterialPairComparison[]; excluded: MaterialRetrievalResult['excluded'] }
+    excluded: MaterialRetrievalResult['excluded']
+  }
+  relevance_calls: number
+  pair_calls: number
+}
+export const analyzePlanMaterials = (planId: string, trip: Record<string, string>) =>
+  request<MaterialAnalysisResult>('/api/materials/analyze', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plan_id: planId, trip, max_relevance_calls: 3, max_pair_calls: 3,
+      max_relevance_input_chars: 20000, max_relevance_output_chars: 4000,
+      max_pair_input_chars: 20000, max_pair_output_chars: 4000 }),
+  })
