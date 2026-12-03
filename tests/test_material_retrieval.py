@@ -1,8 +1,14 @@
 from copy import deepcopy
+from datetime import date
 import json
 import unittest
+from unittest.mock import Mock
 
-from core.material_retrieval import parse_material_relevance
+from core.exceptions import LLMError
+from core.material_retrieval import (
+    parse_material_relevance, retrieve_material_snippets, RELEVANCE_SYSTEM_PROMPT,
+)
+from core.trip_models import TripRequest
 
 
 class MaterialRelevanceTests(unittest.TestCase):
@@ -64,3 +70,106 @@ class MaterialRelevanceTests(unittest.TestCase):
             with self.subTest(updates=updates), self.assertRaises(ValueError):
                 parse_material_relevance('{"status":"irrelevant","quotes":[]}',
                                          {**self.material, **updates})
+
+
+class MaterialRetrievalFlowTests(unittest.TestCase):
+    def setUp(self):
+        self.request = TripRequest('青岛', date(2026, 12, 10), 3,
+                                   budget_cny=2000, preferences=['看海', '海鲜'])
+        self.item = {'id': 'a', 'title': '参考', 'url': 'https://example.com/a',
+                     'read_status': 'ready', 'read_text': '青岛八大关看海。'}
+
+    def run_flow(self, items, llm, **limits):
+        return retrieve_material_snippets(
+            self.request, items, llm,
+            **({'max_calls': 10, 'max_input_chars': 10000,
+                'max_output_chars': 2000} | limits))
+
+    def test_empty_and_unread_scope_never_calls_model(self):
+        llm = Mock()
+        self.assertEqual(self.run_flow([], llm).snippets, [])
+        result = self.run_flow([{**self.item, 'read_status': 'unread'},
+                                {**self.item, 'id': 'b', 'read_status': 'failed'}], llm)
+        self.assertEqual([e.reason for e in result.excluded], ['unread', 'read_failed'])
+        llm.generate.assert_not_called()
+
+    def test_request_payload_quotes_and_mutation_boundary(self):
+        items = [self.item, {**self.item, 'id': 'b', 'title': '标题青岛',
+                             'read_text': '杭州西湖散步。'}]
+        before = deepcopy(items)
+        llm = Mock()
+        llm.generate.side_effect = [
+            json.dumps({'status': 'relevant', 'quotes': ['青岛八大关看海。']}),
+            '{"status":"irrelevant","quotes":[]}',
+        ]
+        result = self.run_flow(items, llm)
+        self.assertEqual([s.material_id for s in result.snippets], ['a'])
+        self.assertEqual(result.excluded[0].reason, 'irrelevant')
+        self.assertEqual(items, before)
+        first, second = llm.generate.call_args_list
+        payload = json.loads(first.args[0][0].content)
+        self.assertEqual(payload['trip']['preferences'], ['看海', '海鲜'])
+        self.assertEqual(payload['trip']['start_date'], '2026-12-10')
+        self.assertEqual(payload['material']['read_text'], self.item['read_text'])
+        self.assertEqual(json.loads(second.args[0][0].content)['material']['read_text'], '杭州西湖散步。')
+        self.assertEqual(first.kwargs['system_prompt'], RELEVANCE_SYSTEM_PROMPT)
+
+    def test_failure_and_invalid_output_preserve_later_success(self):
+        llm = Mock()
+        llm.generate.side_effect = [LLMError('synthetic failure'),
+                                    '{"status":"relevant","quotes":["虚构"]}',
+                                    '{"status":"relevant","quotes":["看海"]}']
+        result = self.run_flow([{**self.item, 'id': str(i)} for i in range(3)], llm)
+        self.assertEqual([s.material_id for s in result.snippets], ['2'])
+        self.assertEqual([e.reason for e in result.excluded],
+                         ['relevance_failed', 'invalid_relevance_output'])
+        self.assertEqual(llm.generate.call_count, 3)
+
+    def test_failed_calls_consume_budget_and_zero_budget_skips(self):
+        llm = Mock()
+        llm.generate.side_effect = LLMError('synthetic')
+        result = self.run_flow([self.item, {**self.item, 'id': 'b'}], llm, max_calls=1)
+        self.assertEqual([e.reason for e in result.excluded],
+                         ['relevance_failed', 'relevance_call_limit'])
+        self.assertEqual(llm.generate.call_count, 1)
+        llm.reset_mock()
+        self.assertEqual(self.run_flow([self.item], llm, max_calls=0).excluded[0].reason,
+                         'relevance_call_limit')
+        llm.generate.assert_not_called()
+
+    def test_long_input_not_truncated_and_does_not_spend_call_budget(self):
+        llm = Mock()
+        llm.generate.return_value = '{"status":"uncertain","quotes":[]}'
+        result = self.run_flow([{**self.item, 'id': 'long', 'read_text': '长' * 10000},
+                                self.item], llm, max_calls=1, max_input_chars=1000)
+        self.assertEqual([e.reason for e in result.excluded],
+                         ['relevance_input_too_long', 'relevance_uncertain'])
+        self.assertEqual(llm.generate.call_count, 1)
+        self.assertEqual(json.loads(llm.generate.call_args.args[0][0].content)
+                         ['material']['read_text'], self.item['read_text'])
+
+    def test_input_size_boundary_includes_serialized_trip_and_prompt(self):
+        llm = Mock()
+        llm.generate.return_value = '{"status":"uncertain","quotes":[]}'
+        self.run_flow([self.item], llm)
+        size = len(llm.generate.call_args.args[0][0].content) + len(RELEVANCE_SYSTEM_PROMPT)
+        llm.reset_mock()
+        self.run_flow([self.item], llm, max_input_chars=size)
+        llm.generate.assert_called_once()
+        llm.reset_mock()
+        self.assertEqual(self.run_flow([self.item], llm, max_input_chars=size - 1)
+                         .excluded[0].reason, 'relevance_input_too_long')
+        llm.generate.assert_not_called()
+
+    def test_output_limit_and_invalid_policy(self):
+        llm = Mock()
+        llm.generate.return_value = '{"status":"uncertain","quotes":[]}'
+        size = len(llm.generate.return_value)
+        self.assertEqual(self.run_flow([self.item], llm, max_output_chars=size)
+                         .excluded[0].reason, 'relevance_uncertain')
+        self.assertEqual(self.run_flow([self.item], llm, max_output_chars=size - 1)
+                         .excluded[0].reason, 'relevance_output_too_long')
+        for limits in [{'max_calls': -1}, {'max_calls': True},
+                       {'max_input_chars': 0}, {'max_output_chars': 1.5}]:
+            with self.subTest(limits=limits), self.assertRaises(ValueError):
+                self.run_flow([], llm, **limits)
