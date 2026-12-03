@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { getPlanMaterials, retrievePlanMaterials } from './materialApi'
-import type { Material, MaterialRetrievalResult } from './materialApi'
+import { getPlanMaterials, analyzePlanMaterials } from './materialApi'
+import type { Material, MaterialAnalysisResult } from './materialApi'
 import type { Itinerary } from './types'
 import './PlanMaterials.css'
 
@@ -11,6 +11,10 @@ const reasons: Record<string, string> = {
   relevance_failed: '判断失败，可重试', invalid_relevance_output: '返回的引用未通过校验',
   relevance_input_too_long: '资料过长，本次未判断', relevance_call_limit: '达到本次上限，尚未判断',
   relevance_output_too_long: '返回内容过长，本次未采用',
+  pair_failed: '关系判断失败，可重试', invalid_pair_output: '关系引用未通过校验',
+  pair_input_too_long: '正文过长，本对未判断', pair_output_too_long: '关系响应过长，本对未采用',
+  pair_call_limit: '达到关系判断上限，本对未判断',
+  pair_not_run_after_failure: '前一对调用失败，本对未判断', pair_not_assessed: '本对尚未判断',
 }
 
 export default function PlanMaterials({ planId, trip }: { planId: string; trip: Itinerary['request'] }) {
@@ -20,7 +24,7 @@ export default function PlanMaterials({ planId, trip }: { planId: string; trip: 
   const [revision, setRevision] = useState(0)
   const [retrieving, setRetrieving] = useState(false)
   const [retrievalError, setRetrievalError] = useState('')
-  const [result, setResult] = useState<MaterialRetrievalResult | null>(null)
+  const [result, setResult] = useState<MaterialAnalysisResult | null>(null)
   const sequence = useRef(0)
   const submitting = useRef(false)
   useEffect(() => () => { sequence.current += 1 }, [])
@@ -44,37 +48,63 @@ export default function PlanMaterials({ planId, trip }: { planId: string; trip: 
     const current = ++sequence.current
     setRetrieving(true); setRetrievalError(''); setResult(null)
     try {
-      const response = await retrievePlanMaterials(planId, {
+      const response = await analyzePlanMaterials(planId, {
         destination: trip.destination, start_date: trip.start_date, days: String(trip.days),
         travelers: String(trip.travelers), budget_cny: trip.budget_cny == null ? '' : String(trip.budget_cny),
         preferences: trip.preferences.join(','),
       })
       if (sequence.current === current) setResult(response)
     } catch (caught) {
-      if (sequence.current === current) setRetrievalError(caught instanceof Error ? caught.message : '检索失败，请重试')
+      if (sequence.current === current) setRetrievalError(caught instanceof Error ? caught.message : '分析失败，请重试')
     } finally {
       if (sequence.current === current) { submitting.current = false; setRetrieving(false) }
     }
   }
+  const title = (id: string) => items.find(material => material.id === id)?.title ?? '资料'
+  const retrieval = result?.retrieval
   return <section className="plan-materials" aria-label="旅程关联资料">
     <header><h3>关联资料</h3><button type="button" disabled={loading} onClick={refresh}>刷新资料</button></header>
     <p className="muted">资料尚未用于生成行程。请到资料库管理关联或读取资料。</p>
     <button type="button" disabled={loading || !!error || !items.length || retrieving} onClick={retrieve}>
-      {retrieving ? '正在检索…' : '检索关联资料'}
+      {retrieving ? '正在分析…' : '分析关联资料'}
     </button>
-    <p className="muted">点击后调用模型，可能产生费用；每次最多判断3份已读取资料，长文可能跳过。检索不修改行程。</p>
+    <p className="muted">点击后调用模型，可能产生费用；每次最多判断3份已读取资料和3对关系，长文可能跳过。分析不修改行程。</p>
     {retrievalError && <p role="alert">{retrievalError}</p>}
-    {result && <div aria-label="资料检索结果" aria-live="polite">
+    {result && retrieval && <div aria-label="资料分析结果" aria-live="polite">
+      <h4>{result.count.independent_count == null ? '独立资料数量待判断' : `本次采用资料去重后：${result.count.independent_count} 条`}</h4>
+      {result.count.reason === 'relation_conflict' ? <p>同篇与不同信息的判断相互冲突，暂不确认数量。</p> :
+        result.count.reason === 'relation_unresolved' && <p>部分资料关系尚未确认，暂不确认数量。</p>}
+      <p className="muted">数量仅针对本次取得相关片段的资料；未判断的资料不计入，多个片段不重复计数。达到3条仍需检查需求缺口和关键事实。</p>
       <h4>本次相关片段</h4>
       <p className="muted">仅供参考，尚未用于行程；相关不代表事实准确或仍有效。</p>
-      {result.snippets.length ? result.snippets.map((snippet, index) => <div key={`${snippet.material_id}:${index}`}>
+      {retrieval.snippets.length ? retrieval.snippets.map((snippet, index) => <div key={`${snippet.material_id}:${index}`}>
         <strong>{snippet.title}</strong>
         <blockquote className="plan-material-text">{snippet.text}</blockquote>
         {/^https?:\/\//i.test(snippet.source_url) && <a href={snippet.source_url} target="_blank" rel="noopener noreferrer">查看原始来源</a>}
       </div>) : <p>本次未取得可用相关片段。</p>}
-      {result.excluded.length > 0 && <><h4>未采用资料</h4><ul>{result.excluded.map(item => <li key={item.material_id}>
-        {items.find(material => material.id === item.material_id)?.title ?? '资料'}：{reasons[item.reason] ?? '本次未采用，请刷新后重试'}
+      {retrieval.excluded.length > 0 && <><h4>未采用资料</h4><ul>{retrieval.excluded.map(item => <li key={item.material_id}>
+        {title(item.material_id)}：{reasons[item.reason] ?? '本次未采用，请刷新后重试'}
       </li>)}</ul></>}
+      {result.count.relations.groups.filter(group => group.status === 'conflict').map(group => <p key={group.material_ids.join(':')}>
+        关系冲突：{group.material_ids.map(title).join('、')}
+      </p>)}
+      {result.pair_batch.pairs.length > 0 && <details>
+        <summary>查看资料关系与原文依据</summary>
+        <p className="muted">模型关系判断仅供参考，原文引用校验不代表判断正确或来源作者独立。</p>
+        {result.pair_batch.pairs.map(pair => <div key={`${pair.left_id}:${pair.right_id}`}>
+          <h4>{title(pair.left_id)} / {title(pair.right_id)}</h4>
+          <p>{pair.result.assessment ? {
+            same_article: '判为同篇资料', distinct_information: '判为不同体验或信息', uncertain: '关系待判断',
+          }[pair.result.assessment.status] : (reasons[pair.result.reason ?? ''] ?? '关系尚未判断')}</p>
+          {pair.result.assessment && [
+            { id: pair.left_id, quotes: pair.result.assessment.left_quotes },
+            { id: pair.right_id, quotes: pair.result.assessment.right_quotes },
+          ].filter(side => side.quotes.length > 0).map(side => <div key={side.id}>
+            <strong>{title(side.id)}</strong>
+            {side.quotes.map((quote, index) => <blockquote className="plan-material-text" key={index}>{quote}</blockquote>)}
+          </div>)}
+        </div>)}
+      </details>}
     </div>}
     {loading ? <p role="status">正在加载关联资料…</p> : error ?
       <div role="alert">{error} <button type="button" onClick={refresh}>重试</button></div> :
