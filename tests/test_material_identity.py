@@ -1,10 +1,14 @@
 from copy import deepcopy
+from dataclasses import replace
+from itertools import permutations
 import json
 import unittest
 from unittest.mock import Mock
 
 from core.material_identity import (group_material_content, parse_material_pair_assessment,
-                                    assess_material_pair, assess_material_pairs, PAIR_SYSTEM_PROMPT)
+                                    assess_material_pair, assess_material_pairs, PAIR_SYSTEM_PROMPT,
+                                    MaterialPairComparison, MaterialPairResult,
+                                    resolve_material_relations)
 from core.exceptions import LLMError
 from core.model_usage import UsageRecordingError
 
@@ -269,3 +273,98 @@ class MaterialPairBatchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_batch(max_calls=-1)
         self.llm.generate.assert_not_called()
+
+
+class MaterialRelationResolutionTests(unittest.TestCase):
+    def setUp(self):
+        self.items = [material('a', '原文甲。'), material('b', '转载乙。'),
+                      material('c', '体验丙。'), material('d', '其他丁。')]
+
+    def pair(self, left, right, status):
+        by_id = {item['id']: item for item in self.items}
+        assessment = parse_material_pair_assessment(json.dumps(dict(status=status,
+            left_quotes=[] if status == 'uncertain' else [by_id[left]['read_text']],
+            right_quotes=[] if status == 'uncertain' else [by_id[right]['read_text']])),
+            by_id[left], by_id[right])
+        return MaterialPairComparison(left, right, MaterialPairResult(assessment=assessment))
+
+    def test_transitive_claims_keep_every_id_and_missing_evidence_without_mutation(self):
+        pairs = [self.pair('a', 'b', 'same_article'), self.pair('c', 'b', 'same_article')]
+        before = deepcopy((self.items, pairs))
+        result = resolve_material_relations(self.items, pairs)
+        self.assertEqual([(g.material_ids, g.status) for g in result.groups],
+                         [(('a', 'b', 'c'), 'same_article'), (('d',), 'unresolved')])
+        self.assertEqual(len(result.pairs), 6)
+        self.assertEqual([p.result.reason for p in result.pairs],
+                         [None, 'pair_not_assessed', 'pair_not_assessed', None,
+                          'pair_not_assessed', 'pair_not_assessed'])
+        self.assertIn(pairs[1], result.pairs)
+        self.assertEqual((self.items, pairs), before)
+
+    def test_conflict_marks_whole_component_regardless_of_pair_order(self):
+        pairs = [self.pair('a', 'b', 'same_article'), self.pair('b', 'c', 'same_article'),
+                 self.pair('a', 'c', 'distinct_information'), self.pair('c', 'd', 'same_article')]
+        for order in permutations(pairs):
+            result = resolve_material_relations(self.items, list(order))
+            self.assertEqual(len(result.groups), 1)
+            self.assertEqual(result.groups[0].material_ids, ('a', 'b', 'c', 'd'))
+            self.assertEqual(result.groups[0].status, 'conflict')
+            self.assertEqual(result.groups[0].conflict_pairs, (('a', 'c'),))
+
+    def test_distinct_information_never_transitively_proves_other_relationships(self):
+        self.items[1]['read_text'] = self.items[0]['read_text']
+        result = resolve_material_relations(self.items, [
+            self.pair('a', 'b', 'distinct_information'), self.pair('b', 'c', 'distinct_information')])
+        self.assertEqual([g.material_ids for g in result.groups], [('a',), ('b',), ('c',), ('d',)])
+        self.assertTrue(all(g.status == 'unresolved' for g in result.groups))
+        self.assertEqual(result.pairs[1].result.reason, 'pair_not_assessed')
+
+    def test_uncertain_and_failure_reasons_survive_inside_and_outside_groups(self):
+        pairs = [self.pair('a', 'b', 'same_article'), self.pair('b', 'c', 'same_article'),
+                 self.pair('a', 'c', 'uncertain'),
+                 MaterialPairComparison('a', 'd', MaterialPairResult(reason='pair_failed')),
+                 MaterialPairComparison('b', 'd', MaterialPairResult(reason='pair_not_run_after_failure'))]
+        result = resolve_material_relations(self.items, pairs)
+        self.assertEqual(result.groups[0].status, 'same_article')
+        self.assertTrue(all(pair in result.pairs for pair in pairs))
+        self.assertEqual(result.pairs[-1].result.reason, 'pair_not_assessed')
+
+    def test_excluded_empty_and_single_inputs(self):
+        self.items[0]['read_status'] = 'unread'
+        self.items[1]['read_status'] = 'failed'
+        self.items[2]['read_text'] = ' '
+        result = resolve_material_relations(self.items, [])
+        self.assertEqual([g.material_ids for g in result.groups], [('d',)])
+        self.assertEqual([e.reason for e in result.excluded], ['unread', 'read_failed', 'empty_read_text'])
+        self.assertEqual(result.pairs, ())
+        self.assertEqual(resolve_material_relations([], []).groups, ())
+        with self.assertRaises(ValueError):
+            resolve_material_relations(self.items, [MaterialPairComparison(
+                'a', 'd', MaterialPairResult(reason='pair_failed'))])
+
+    def test_duplicate_out_of_scope_mismatched_and_stale_results_rejected(self):
+        pair = self.pair('a', 'b', 'same_article')
+        reverse = self.pair('b', 'a', 'uncertain')
+        for pairs in ([pair, reverse], [replace(pair, right_id='missing')],
+                      [replace(pair, right_id='a')], [replace(pair, left_id='c')],
+                      [replace(pair, result=MaterialPairResult())],
+                      [replace(pair, result=replace(pair.result, reason='pair_failed'))]):
+            with self.subTest(pairs=pairs), self.assertRaises(ValueError):
+                resolve_material_relations(self.items, pairs)
+        with self.assertRaises(ValueError):
+            resolve_material_relations(self.items + [self.items[0]], [])
+        self.items[0]['read_text'] = '编辑后的正文。'
+        with self.assertRaises(ValueError):
+            resolve_material_relations(self.items, [pair])
+
+    def test_batch_to_resolution_keeps_zero_budget_and_call_failure(self):
+        model = Mock()
+        for max_calls in (0, 3):
+            model.reset_mock()
+            model.generate.side_effect = LLMError('synthetic')
+            batch = assess_material_pairs(self.items, model, max_calls=max_calls,
+                                          max_input_chars=20000, max_output_chars=4000)
+            result = resolve_material_relations(self.items, list(batch.pairs))
+            self.assertEqual(result.pairs, batch.pairs)
+            self.assertEqual(len(result.groups), 4)
+            self.assertEqual(model.generate.call_count, int(max_calls > 0))

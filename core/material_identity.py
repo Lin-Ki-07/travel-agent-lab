@@ -200,6 +200,86 @@ def _validate_material_ids(candidates: list[dict]) -> None:
 
 
 @dataclass(frozen=True)
+class MaterialRelationGroup:
+    material_ids: tuple[str, ...]
+    status: str  # same_article claim, conflict, or unresolved singleton
+    conflict_pairs: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class MaterialRelationResolution:
+    groups: tuple[MaterialRelationGroup, ...]
+    pairs: tuple[MaterialPairComparison, ...]
+    excluded: tuple[ExcludedMaterial, ...]
+
+
+def resolve_material_relations(candidates: list[dict],
+                               comparisons: list[MaterialPairComparison]) -> MaterialRelationResolution:
+    """Organize same-article claims and flag contradictory components locally.
+
+    Caller supplies scoped records and pair results for their current bodies.
+    Quotes are revalidated here; provenance still does not prove semantics.
+    Same-article edges are transitive, distinct-information edges are not.
+    An internal distinct-information edge makes the entire connected component
+    conflicted, rather than choosing edges or certifying a merged article.
+    Unknown/missing/failed pairs remain explicit even inside a component.
+    This neither establishes relevance nor returns independent counts. No model
+    or storage access; all IDs and original pair evidence are retained.
+    """
+    _validate_material_ids(candidates)
+    readable, excluded = filter_readable_materials(candidates)
+    by_id = {item['id']: item for item in readable}
+    supplied = {}
+    for pair in comparisons:
+        left, right, result = pair.left_id, pair.right_id, pair.result
+        if left not in by_id or right not in by_id or left == right:
+            raise ValueError('关系必须属于当前可读范围中的不同资料')
+        key = frozenset((left, right))
+        if key in supplied:
+            raise ValueError('同一资料对不能包含多份关系结果')
+        assessment = result.assessment
+        if assessment is not None:
+            if (result.reason is not None or result.excluded or
+                    (assessment.left_id, assessment.right_id) != (left, right)):
+                raise ValueError('关系结果与资料对不一致')
+            parse_material_pair_assessment(json.dumps(dict(status=assessment.status,
+                left_quotes=assessment.left_quotes, right_quotes=assessment.right_quotes)),
+                by_id[left], by_id[right])
+        elif (not isinstance(result.reason, str) or not result.reason.strip() or result.excluded):
+            raise ValueError('未判断关系必须保留原因且不能混入排除资料')
+        supplied[key] = pair
+
+    pairs = tuple(supplied.get(frozenset((left, right)), MaterialPairComparison(
+        left, right, MaterialPairResult(reason='pair_not_assessed')))
+        for left, right in combinations(by_id, 2))
+    parent = {identifier: identifier for identifier in by_id}
+
+    def root(identifier):
+        while parent[identifier] != identifier:
+            parent[identifier] = parent[parent[identifier]]
+            identifier = parent[identifier]
+        return identifier
+
+    for pair in pairs:
+        if pair.result.assessment and pair.result.assessment.status == 'same_article':
+            parent[root(pair.right_id)] = root(pair.left_id)
+    components = {}
+    for identifier in by_id:
+        components.setdefault(root(identifier), []).append(identifier)
+    conflicts = {}
+    for pair in pairs:
+        if (pair.result.assessment and pair.result.assessment.status == 'distinct_information'
+                and root(pair.left_id) == root(pair.right_id)):
+            conflicts.setdefault(root(pair.left_id), []).append((pair.left_id, pair.right_id))
+    groups = []
+    for component, members in components.items():
+        conflict_pairs = tuple(conflicts.get(component, ()))
+        status = 'conflict' if conflict_pairs else 'same_article' if len(members) > 1 else 'unresolved'
+        groups.append(MaterialRelationGroup(tuple(members), status, conflict_pairs))
+    return MaterialRelationResolution(tuple(groups), pairs, tuple(excluded))
+
+
+@dataclass(frozen=True)
 class MaterialContentGroup:
     material_ids: tuple[str, ...]
     evidence: str  # exact_body or unresolved; neither establishes independence
