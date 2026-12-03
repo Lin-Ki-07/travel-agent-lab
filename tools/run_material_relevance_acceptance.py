@@ -1,0 +1,98 @@
+"""Explicit live runner for six synthetic cases, without business storage.
+
+Requires separately authorized real calls. No live work without --live.
+Report contains synthetic quotations and usage, never configuration secrets.
+"""
+
+import argparse
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+from tools.evaluate_material_relevance import run_cases
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--live', action='store_true')
+    args = parser.parse_args()
+    if not args.live:
+        parser.error('Real model calls require explicit --live and prior authorization')
+
+    # Only this explicit branch loads credentials; never print configuration/errors.
+    from dotenv import load_dotenv
+    from openai import OpenAI, APIError
+    from core.config import LLMConfig
+    from core.exceptions import LLMError
+    from core.model_usage import start_call, finish_call, list_calls
+
+    load_dotenv(Path(__file__).resolve().parents[1] / '.env')
+    config = LLMConfig.from_env()
+    if not config.model or not config.api_key:
+        raise RuntimeError('Model configuration incomplete')
+
+    with TemporaryDirectory(prefix='material-semantic-') as folder:
+        ledger = Path(folder) / 'usage.db'
+
+        class LimitedClient:
+            calls = 0
+
+            def generate(self, messages, system_prompt):
+                if self.calls >= 6:
+                    raise RuntimeError('Authorized request limit reached')
+                self.calls += 1
+                call_id = start_call(config.provider, config.model, db_path=ledger)
+                started = perf_counter()
+                response = None
+                status, error_type = 'failed', None
+                try:
+                    response = client.chat.completions.create(
+                        model=config.model, temperature=config.temperature,
+                        max_tokens=512, stream=False,
+                        messages=[{'role': 'system', 'content': system_prompt}] +
+                                 [message.to_dict() for message in messages],
+                    )
+                    answer = response.choices[0].message.content if response.choices else None
+                    if not answer or not answer.strip():
+                        raise LLMError('Empty model response')
+                    status = 'succeeded'
+                    return answer
+                except APIError as exc:
+                    error_type = type(exc).__name__
+                    raise LLMError('Model request failed') from None
+                except Exception as exc:
+                    error_type = type(exc).__name__
+                    raise
+                finally:
+                    finish_call(call_id, (perf_counter() - started) * 1000,
+                                status, response, error_type, db_path=ledger)
+
+        with OpenAI(api_key=config.api_key, base_url=config.base_url,
+                    timeout=60.0, max_retries=0) as client:
+            rows = run_cases(LimitedClient())
+        usage = list_calls(db_path=ledger)
+        report = dict(
+            mode='live_synthetic_acceptance', model=config.model,
+            provider=config.provider, max_requests=6, retries=0,
+            max_output_tokens_per_request=512, timeout_seconds=60,
+            passed=all(row['passed'] for row in rows), cases=rows,
+            usage=[{key: call[key] for key in
+                    ('status', 'error_type', 'input_tokens', 'output_tokens', 'total_tokens')}
+                   for call in usage],
+            limits='Single run of short synthetic texts; no factual, long-text, dedup or end-to-end acceptance.',
+        )
+        report_path = Path(__file__).resolve().parents[1] / 'docs/checks/material-relevance-live.json'
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+        print(json.dumps(report, ensure_ascii=True, indent=2))
+        return 0 if report['passed'] else 1
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        # Do not expose SDK errors, request headers, URLs or credential values.
+        print(json.dumps({'aborted': True, 'error_type': type(exc).__name__}))
+        raise SystemExit(1) from None
