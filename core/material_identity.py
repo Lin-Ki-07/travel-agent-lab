@@ -1,6 +1,7 @@
-"""Conservative content grouping; no independence claims or storage changes."""
+"""Conservative content grouping and pair assessment; no storage changes."""
 
 from dataclasses import dataclass
+from itertools import combinations
 import json
 
 from core.material_retrieval import ExcludedMaterial, filter_readable_materials
@@ -134,6 +135,71 @@ def assess_material_pair(left: dict, right: dict, llm, *, max_calls: int,
 
 
 @dataclass(frozen=True)
+class MaterialPairComparison:
+    left_id: str
+    right_id: str
+    result: MaterialPairResult
+
+
+@dataclass(frozen=True)
+class MaterialPairBatchResult:
+    pairs: tuple[MaterialPairComparison, ...]
+    excluded: tuple[ExcludedMaterial, ...]
+    attempted_calls: int
+
+
+def assess_material_pairs(candidates: list[dict], llm, *, max_calls: int,
+                          max_input_chars: int, max_output_chars: int) -> MaterialPairBatchResult:
+    """Collect all readable pairs in input order under an explicit call budget.
+
+    Caller supplies unique, scoped records and must establish relevance before
+    using any later count. Each pair appears once, including unattempted pairs.
+    Oversized inputs consume no calls; failed calls do. A model-call failure
+    stops subsequent calls, while invalid/uncertain responses remain local to
+    their pair. Ledger failures propagate immediately. No retry or inference
+    across pairs: these claims neither resolve conflicts nor certify a count.
+    Limits cover generate calls and per-pair characters, not money or retries
+    inside the injected client. Pair collection itself has quadratic size.
+    """
+    if type(max_calls) is not int or max_calls < 0:
+        raise ValueError('资料关系调用上限必须为非负整数')
+    for value in (max_input_chars, max_output_chars):
+        if type(value) is not int or value < 1:
+            raise ValueError('输入输出字符上限必须为正整数')
+    _validate_material_ids(candidates)
+    readable, excluded = filter_readable_materials(candidates)
+    attempted_calls = 0
+
+    class CountingModel:
+        def generate(self, *args, **kwargs):
+            nonlocal attempted_calls
+            attempted_calls += 1
+            return llm.generate(*args, **kwargs)
+
+    model = CountingModel()
+    pairs = []
+    stopped = False
+    for left, right in combinations(readable, 2):
+        if stopped:
+            result = MaterialPairResult(reason='pair_not_run_after_failure')
+        else:
+            result = assess_material_pair(left, right, model,
+                max_calls=int(attempted_calls < max_calls),
+                max_input_chars=max_input_chars, max_output_chars=max_output_chars)
+            stopped = result.reason == 'pair_failed'
+        pairs.append(MaterialPairComparison(left['id'], right['id'], result))
+    return MaterialPairBatchResult(tuple(pairs), tuple(excluded), attempted_calls)
+
+
+def _validate_material_ids(candidates: list[dict]) -> None:
+    ids = [material['id'] for material in candidates]
+    if any(not isinstance(identifier, str) or not identifier.strip() for identifier in ids):
+        raise ValueError('资料ID必须是非空字符串')
+    if len(set(ids)) != len(ids):
+        raise ValueError('候选资料ID不能重复')
+
+
+@dataclass(frozen=True)
 class MaterialContentGroup:
     material_ids: tuple[str, ...]
     evidence: str  # exact_body or unresolved; neither establishes independence
@@ -155,11 +221,7 @@ def group_material_content(candidates: list[dict]) -> MaterialContentGrouping:
     not be used as an independent-source count or to reduce supplement search.
     Relevance is not evaluated here. Inputs and collections are never changed.
     """
-    ids = [material['id'] for material in candidates]
-    if any(not isinstance(identifier, str) or not identifier.strip() for identifier in ids):
-        raise ValueError('资料ID必须是非空字符串')
-    if len(set(ids)) != len(ids):
-        raise ValueError('候选资料ID不能重复')
+    _validate_material_ids(candidates)
     readable, excluded = filter_readable_materials(candidates)
     by_body: dict[str, list[str]] = {}
     for material in readable:

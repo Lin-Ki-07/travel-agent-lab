@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 
 from core.material_identity import (group_material_content, parse_material_pair_assessment,
-                                    assess_material_pair, PAIR_SYSTEM_PROMPT)
+                                    assess_material_pair, assess_material_pairs, PAIR_SYSTEM_PROMPT)
 from core.exceptions import LLMError
 from core.model_usage import UsageRecordingError
 
@@ -159,3 +159,113 @@ class MaterialPairFlowTests(unittest.TestCase):
         self.llm.generate.side_effect = UsageRecordingError('开始', 'synthetic')
         with self.assertRaises(UsageRecordingError):
             self.run_pair()
+
+
+class MaterialPairBatchTests(unittest.TestCase):
+    def setUp(self):
+        self.items = [material('a', '清晨看海。'), material('b', '傍晚拍照。'),
+                      material('c', '当地海鲜。')]
+        self.llm = Mock()
+        self.llm.generate.return_value = json.dumps(dict(
+            status='uncertain', left_quotes=[], right_quotes=[]))
+
+    def run_batch(self, **limits):
+        return assess_material_pairs(self.items, self.llm,
+            **dict(max_calls=3, max_input_chars=20000, max_output_chars=4000) | limits)
+
+    def test_every_pair_once_in_order_preserves_ids_bodies_and_inputs(self):
+        self.items[2]['read_text'] = self.items[0]['read_text']
+        before = deepcopy(self.items)
+        statuses = ['distinct_information', 'same_article', 'uncertain']
+        self.llm.generate.side_effect = [json.dumps(dict(
+            status='distinct_information', left_quotes=['清晨看海。'], right_quotes=['傍晚拍照。'])),
+            json.dumps(dict(status='same_article', left_quotes=['清晨看海。'], right_quotes=['清晨看海。'])),
+            self.llm.generate.return_value]
+        result = self.run_batch()
+        self.assertEqual([(p.left_id, p.right_id) for p in result.pairs],
+                         [('a', 'b'), ('a', 'c'), ('b', 'c')])
+        self.assertEqual(result.attempted_calls, 3)
+        self.assertEqual(self.llm.generate.call_count, 3)
+        for pair, call, status in zip(result.pairs, self.llm.generate.call_args_list, statuses):
+            payload = json.loads(call.args[0][0].content)
+            for side, identifier in [('left', pair.left_id), ('right', pair.right_id)]:
+                original = next(item for item in self.items if item['id'] == identifier)
+                self.assertEqual(payload[side]['read_text'], original['read_text'])
+            self.assertEqual(pair.result.assessment.status, status)
+            self.assertEqual((pair.result.assessment.left_id, pair.result.assessment.right_id),
+                             (pair.left_id, pair.right_id))
+        self.assertEqual(self.items, before)
+        self.assertEqual(result.excluded, ())
+
+    def test_zero_and_one_call_limits_keep_unattempted_pairs(self):
+        zero = self.run_batch(max_calls=0)
+        self.assertEqual(zero.attempted_calls, 0)
+        self.assertEqual([p.result.reason for p in zero.pairs], ['pair_call_limit'] * 3)
+        self.llm.generate.assert_not_called()
+        one = self.run_batch(max_calls=1)
+        self.assertEqual(one.attempted_calls, 1)
+        self.llm.generate.assert_called_once()
+        self.assertEqual([p.result.reason for p in one.pairs],
+                         [None, 'pair_call_limit', 'pair_call_limit'])
+
+    def test_oversized_pairs_do_not_spend_budget_for_later_short_pair(self):
+        self.items[0]['read_text'] = '长' * 20000
+        result = self.run_batch(max_calls=1)
+        self.assertEqual(result.attempted_calls, 1)
+        self.llm.generate.assert_called_once()
+        self.assertEqual([p.result.reason for p in result.pairs],
+                         ['pair_input_too_long', 'pair_input_too_long', None])
+        self.assertEqual(result.pairs[2].result.assessment.status, 'uncertain')
+
+    def test_call_failure_stops_and_ledger_failure_propagates(self):
+        for failure_index in (0, 1):
+            self.llm.reset_mock()
+            self.llm.generate.side_effect = ([self.llm.generate.return_value] * failure_index
+                                             + [LLMError('synthetic')])
+            result = self.run_batch()
+            self.assertEqual(result.attempted_calls, failure_index + 1)
+            self.assertEqual(self.llm.generate.call_count, failure_index + 1)
+            self.assertEqual([p.result.reason for p in result.pairs],
+                             [None] * failure_index + ['pair_failed']
+                             + ['pair_not_run_after_failure'] * (2 - failure_index))
+        self.llm.reset_mock()
+        self.llm.generate.side_effect = UsageRecordingError('开始', 'synthetic')
+        with self.assertRaises(UsageRecordingError):
+            self.run_batch()
+        self.llm.generate.assert_called_once()
+
+    def test_invalid_and_long_outputs_consume_calls_without_hiding_other_pairs(self):
+        self.llm.generate.side_effect = ['{}', 'x' * 4001, self.llm.generate.return_value]
+        result = self.run_batch()
+        self.assertEqual(result.attempted_calls, 3)
+        self.assertEqual([p.result.reason for p in result.pairs],
+                         ['invalid_pair_output', 'pair_output_too_long', None])
+
+    def test_unread_exclusion_and_empty_or_single_readable_input_never_call(self):
+        self.items.extend([dict(id='d', read_status='unread'),
+                           dict(id='e', read_status='failed'), material('f', ' ')])
+        result = self.run_batch()
+        self.assertEqual(len(result.pairs), 3)
+        self.assertEqual([(e.material_id, e.reason) for e in result.excluded],
+                         [('d', 'unread'), ('e', 'read_failed'), ('f', 'empty_read_text')])
+        self.llm.reset_mock()
+        for items in ([], self.items[:1], self.items[3:], self.items[2:]):
+            self.items = items
+            result = self.run_batch()
+            self.assertEqual(result.pairs, ())
+            self.assertEqual(result.attempted_calls, 0)
+        self.llm.generate.assert_not_called()
+
+    def test_invalid_limits_or_duplicate_ids_fail_before_any_call(self):
+        for limits in ({'max_calls': -1}, {'max_calls': True}, {'max_calls': 1.5},
+                       {'max_input_chars': 0}, {'max_output_chars': False}):
+            with self.subTest(limits=limits), self.assertRaises(ValueError):
+                self.run_batch(**limits)
+        for ids in (('a', 'a'), ('a', ''), ('a', None)):
+            self.items = [material(identifier, '正文') for identifier in ids]
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                self.run_batch()
+        self.items = []
+        with self.assertRaises(ValueError):
+            self.run_batch(max_calls=-1)
+        self.llm.generate.assert_not_called()
