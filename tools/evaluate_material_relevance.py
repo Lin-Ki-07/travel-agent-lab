@@ -25,19 +25,29 @@ CASES = (
      "irrelevant", "", ""),
 )
 
+BOUNDARY_CASES = (
+    CASES[3],
+    ('insufficient_unseen', '青岛出游记录', '照片整理好了，和朋友聊了一路，整体感觉不错。',
+     'uncertain', '', ''),
+    ('off_city_unseen', '周末行走', '苏州平江路可以沿河步行，附近有评弹茶馆。',
+     'irrelevant', '', ''),
+)
 
-def run_cases(llm, *, stop_on_failure=False, max_cases=len(CASES)):
+
+def run_cases(llm, *, stop_on_failure=False, max_cases=None, cases=CASES):
     """At most six generate calls, no retries here; client retries are caller policy.
 
     Quotes must include the target sentence and exclude off-city text. This fixed
     rubric is deliberately strict; a failed result needs human review. Passing
     does not establish factual correctness, independence or R01–R13 completion.
     """
-    if type(max_cases) is not int or not 1 <= max_cases <= len(CASES):
+    if max_cases is None:
+        max_cases = len(cases)
+    if type(max_cases) is not int or not 1 <= max_cases <= len(cases):
         raise ValueError('max_cases must be between 1 and the case count')
     trip = TripRequest("青岛", date(2027, 5, 1), 3, preferences=["海边散步"])
     rows = []
-    for case_id, title, body, expected, required, forbidden in CASES[:max_cases]:
+    for case_id, title, body, expected, required, forbidden in cases[:max_cases]:
         material = dict(id=case_id, title=title, url="", read_status="ready", read_text=body)
         result = retrieve_material_snippets(
             trip, [material], llm, max_calls=1,
@@ -67,7 +77,7 @@ class _SyntheticClient:
 
     def generate(self, messages, system_prompt):
         body = json.loads(messages[0].content)["material"]["read_text"]
-        case = next(case for case in CASES if case[2] == body)
+        case = next(case for case in CASES + BOUNDARY_CASES if case[2] == body)
         self.calls += 1
         status = "irrelevant" if self.wrong else case[3]
         return json.dumps(dict(status=status, quotes=[case[4]] if status == "relevant" else []),
