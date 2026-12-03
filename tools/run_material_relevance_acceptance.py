@@ -46,11 +46,28 @@ def safe_error_chain(exc):
     return chain
 
 
+def response_diagnostic(response):
+    """Retain completion shape and finish reason, never generated text."""
+    choices = getattr(response, 'choices', None) or []
+    choice = choices[0] if choices else None
+    message = getattr(choice, 'message', None)
+    content = getattr(message, 'content', None)
+    finish = getattr(choice, 'finish_reason', None)
+    return {
+        'choice_count': len(choices),
+        'finish_reason': finish if finish in ('stop', 'length', 'content_filter',
+                                              'tool_calls', 'function_call') else 'unknown',
+        'content_chars': len(content) if isinstance(content, str) else 0,
+        'has_nonblank_content': isinstance(content, str) and bool(content.strip()),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--live', action='store_true')
     parser.add_argument('--max-requests', type=int, choices=range(1, len(CASES) + 1), default=6)
     parser.add_argument('--suite', choices=('full', 'boundary', 'identity'), default='full')
+    parser.add_argument('--max-output-tokens', type=int, choices=(512, 1024), default=512)
     args = parser.parse_args()
     if not args.live:
         parser.error('Real model calls require explicit --live and prior authorization')
@@ -87,12 +104,14 @@ def main():
                 try:
                     response = client.chat.completions.create(
                         model=config.model, temperature=config.temperature,
-                        max_tokens=512, stream=False,
+                        max_tokens=args.max_output_tokens, stream=False,
                         messages=[{'role': 'system', 'content': system_prompt}] +
                                  [message.to_dict() for message in messages],
                     )
                     answer = response.choices[0].message.content if response.choices else None
                     if not answer or not answer.strip():
+                        diagnostics.append({'attempt': self.calls,
+                                            'response': response_diagnostic(response)})
                         raise LLMError('Empty model response')
                     status = 'succeeded'
                     return answer
@@ -114,7 +133,7 @@ def main():
         report = dict(
             mode='live_synthetic_acceptance', model=config.model,
             provider=config.provider, max_requests=request_limit, retries=0, suite=args.suite,
-            max_output_tokens_per_request=512, timeout_seconds=60,
+            max_output_tokens_per_request=args.max_output_tokens, timeout_seconds=60,
             passed=len(rows) == len(case_ids) and all(row['passed'] for row in rows), cases=rows,
             attempted_requests=len(usage),
             not_run=case_ids[len(rows):],
