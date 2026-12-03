@@ -6,6 +6,7 @@ import json
 from core.exceptions import LLMError
 from core.message import Message
 from core.trip_models import TripRequest
+from core.model_usage import UsageRecordingError
 
 
 @dataclass(frozen=True)
@@ -164,6 +165,8 @@ def retrieve_material_snippets(
         try:
             raw = llm.generate([Message(role='user', content=content)],
                                system_prompt=RELEVANCE_SYSTEM_PROMPT)
+        except UsageRecordingError:
+            raise
         except LLMError:
             result.excluded.append(ExcludedMaterial(material['id'], 'relevance_failed'))
             continue

@@ -362,6 +362,14 @@ RouteSnapshot末尾新增可选failure_kind：no_route表示明确无可用方�
 
 # 资料收藏接口（当前工作分支）
 
+### 显式资料检索（内部流程入口，尚无网页按钮）
+
+`POST /api/materials/retrieve` 输入对象：`trip` 为现有规划表单字符串字段（destination/start_date及days或end_date等），可选 `plan_id`、`selected_material_ids`（最多100个ID），必须显式提供 `max_calls`（整数0—10）、`max_input_chars`（整数1—20000）、`max_output_chars`（整数1—4000）。未知顶层字段拒绝。上限为初始工程防护，可后续调整，不是费用/Token预算保证。
+
+候选仅指定旅程关联或显式选择的资料，未知旅程/选择ID为404，非法请求422。先筛读取状态，逐份判断并验证连续原文，返回 `{snippets:[{material_id,title,text,source_url}],excluded:[{material_id,reason}]}`。不自动读取、补搜或保存行程，不返回有效独立资料数。空候选/全不可读/零额度不创建模型客户端。完整输入（提示+序列化数据）超限整份跳过；响应长度在收到后检查，不能防止服务商已产生输出费用。
+
+调用目的标记material_relevance；一般模型失败作为relevance_failed返回，其他成功资料保留；用量账本失败中止整次请求502，配置错误502，错误详情不回显。max_calls统计generate次数，SDK重试仍属客户端策略，非HTTP请求数保证。网页、规划接线及真实模型语义效果尚未验收；GET不触发该操作。
+
 - `GET /api/materials/{id}/plans` 返回 `{ "plans": [...] }`，仅列仍存在的已保存旅程摘要。
 - `PUT /api/materials/{id}/plans/{plan_id}` 输入 `{ "linked": true/false }`，返回最新关联旅程；必须为布尔值，否则422。关联未知旅程/资料404；取消不存在的关联幂等成功，允许取消已删除旅程的残留关系。
 - 独立多对多关联表不改动资料或行程，关联不触发读取/外部服务。已删除旅程的残留ID仅被隐藏，暂未做跨库清理。

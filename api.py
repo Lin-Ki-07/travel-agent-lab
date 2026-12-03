@@ -5,7 +5,10 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from core.material_api import router as material_router
 from fastapi.encoders import jsonable_encoder
-from pydantic import ValidationError
+from pydantic import ValidationError, BaseModel, Field, ConfigDict, StrictStr
+from core.material_store import list_material_candidates, DB_PATH as MATERIAL_DB_PATH
+from core.material_retrieval import retrieve_material_snippets
+from core.trip_input import parse_trip_request
 
 from agents.conversation_agent import ConversationAgent
 from agents.edit_draft_agent import EditDraftAgent
@@ -53,7 +56,8 @@ async def model_request_context(request, call_next):
     conversation_token = conversation_id.set(chat_identifier)
     path = request.url.path
     label = {"/api/plans": "planning", "/api/plans/parse": "requirement_parse",
-             "/api/chat": "conversation"}.get(path, "other")
+             "/api/chat": "conversation",
+             "/api/materials/retrieve": "material_relevance"}.get(path, "other")
     if path.endswith("/edit-draft"):
         label = "edit_description"
     purpose_token = purpose.set(label)
@@ -98,6 +102,49 @@ def create_llm() -> OpenAICompatibleClient:
         temperature=config.temperature,
         provider=config.provider,
     )
+
+class MaterialRetrievalRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    trip: dict[str, StrictStr]
+    plan_id: StrictStr | None = None
+    selected_material_ids: list[StrictStr] = Field(default_factory=list, max_length=100)
+    max_calls: int = Field(strict=True, ge=0, le=10)
+    max_input_chars: int = Field(strict=True, ge=1, le=20000)
+    max_output_chars: int = Field(strict=True, ge=1, le=4000)
+
+
+@app.post('/api/materials/retrieve')
+def retrieve_saved_materials(body: MaterialRetrievalRequest):
+    try:
+        request = parse_trip_request(body.trip)
+        if body.plan_id is not None:
+            if not body.plan_id.strip():
+                raise ValueError('旅程ID不能为空')
+            if not any(plan['plan_id'] == body.plan_id for plan in list_saved_plans()):
+                raise HTTPException(status_code=404, detail='已保存旅程不存在')
+        candidates = list_material_candidates(
+            body.plan_id, body.selected_material_ids, db_path=MATERIAL_DB_PATH)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail='选择的资料不存在，请刷新后重试') from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    class LazyModel:
+        client = None
+
+        def generate(self, messages, system_prompt):
+            if self.client is None:
+                self.client = create_llm()
+            return self.client.generate(messages, system_prompt=system_prompt)
+
+    try:
+        result = retrieve_material_snippets(
+            request, candidates, LazyModel(), max_calls=body.max_calls,
+            max_input_chars=body.max_input_chars, max_output_chars=body.max_output_chars)
+    except (ValueError, LLMError) as exc:
+        raise HTTPException(status_code=502, detail='资料检索服务不可用，请核对配置或用量后重试') from exc
+    return asdict(result)
+
 
 @app.post("/api/plans")
 def create_plan(raw_request: dict[str, str]) -> dict:
