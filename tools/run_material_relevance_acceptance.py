@@ -13,6 +13,22 @@ from time import perf_counter
 from tools.evaluate_material_relevance import run_cases
 
 
+def safe_error_chain(exc):
+    """Keep exception types and numeric OS codes; never messages or headers."""
+    chain = []
+    seen = set()
+    while exc is not None and id(exc) not in seen and len(chain) < 6:
+        seen.add(id(exc))
+        item = {'type': type(exc).__name__}
+        for key in ('errno', 'winerror', 'verify_code'):
+            value = getattr(exc, key, None)
+            if type(value) is int:
+                item[key] = value
+        chain.append(item)
+        exc = exc.__cause__ or exc.__context__
+    return chain
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--live', action='store_true')
@@ -34,6 +50,7 @@ def main():
 
     with TemporaryDirectory(prefix='material-semantic-') as folder:
         ledger = Path(folder) / 'usage.db'
+        diagnostics = []
 
         class LimitedClient:
             calls = 0
@@ -60,6 +77,7 @@ def main():
                     return answer
                 except APIError as exc:
                     error_type = type(exc).__name__
+                    diagnostics.append({'attempt': self.calls, 'chain': safe_error_chain(exc)})
                     raise LLMError('Model request failed') from None
                 except Exception as exc:
                     error_type = type(exc).__name__
@@ -77,6 +95,7 @@ def main():
             provider=config.provider, max_requests=6, retries=0,
             max_output_tokens_per_request=512, timeout_seconds=60,
             passed=all(row['passed'] for row in rows), cases=rows,
+            diagnostics=diagnostics,
             usage=[{key: call[key] for key in
                     ('status', 'error_type', 'input_tokens', 'output_tokens', 'total_tokens')}
                    for call in usage],
