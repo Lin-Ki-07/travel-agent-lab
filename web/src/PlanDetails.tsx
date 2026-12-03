@@ -52,7 +52,7 @@ export default function PlanDetails({ plan, notice, isSaved, saving, savingEdit,
               replanningRoutes={replanningRoutes}
               onReplanRoutes={onReplanRoutes}
             />
-            {isSaved && <PlanMaterials key={plan.plan_id} planId={plan.plan_id} />}
+            {isSaved && <PlanMaterials key={`${plan.plan_id}:${JSON.stringify(plan.itinerary.request)}`} planId={plan.plan_id} trip={plan.itinerary.request} />}
             <EvidenceView evidence={plan.itinerary.web_evidence ?? ''} />
     </div>
   )
