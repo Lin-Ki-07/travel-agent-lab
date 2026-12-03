@@ -1,4 +1,4 @@
-"""Explicit live runner for six synthetic cases, without business storage.
+"""Explicit live runner for synthetic relevance or pair cases, without business storage.
 
 Requires separately authorized real calls. No live work without --live.
 Report contains synthetic quotations and usage, never configuration secrets.
@@ -11,6 +11,23 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 from tools.evaluate_material_relevance import BOUNDARY_CASES, CASES, run_cases
+from tools.evaluate_material_identity import CASES as PAIR_CASES, run_cases as run_pair_cases
+
+
+def suite_case_ids(suite):
+    if suite == 'identity':
+        return [case.identifier for case in PAIR_CASES]
+    if suite not in ('full', 'boundary'):
+        raise ValueError('Unknown acceptance suite')
+    return [case[0] for case in (BOUNDARY_CASES if suite == 'boundary' else CASES)]
+
+
+def execute_suite(suite, llm, request_limit):
+    if suite == 'identity':
+        return run_pair_cases(llm, max_cases=request_limit)
+    suite_case_ids(suite)  # Validate before executing anything.
+    cases = BOUNDARY_CASES if suite == 'boundary' else CASES
+    return run_cases(llm, stop_on_failure=True, max_cases=request_limit, cases=cases)
 
 
 def safe_error_chain(exc):
@@ -33,12 +50,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--live', action='store_true')
     parser.add_argument('--max-requests', type=int, choices=range(1, len(CASES) + 1), default=6)
-    parser.add_argument('--suite', choices=('full', 'boundary'), default='full')
+    parser.add_argument('--suite', choices=('full', 'boundary', 'identity'), default='full')
     args = parser.parse_args()
     if not args.live:
         parser.error('Real model calls require explicit --live and prior authorization')
-    cases = BOUNDARY_CASES if args.suite == 'boundary' else CASES
-    request_limit = min(args.max_requests, len(cases))
+    case_ids = suite_case_ids(args.suite)
+    request_limit = min(args.max_requests, len(case_ids))
 
     # Only this explicit branch loads credentials; never print configuration/errors.
     from dotenv import load_dotenv
@@ -92,16 +109,15 @@ def main():
 
         with OpenAI(api_key=config.api_key, base_url=config.base_url,
                     timeout=60.0, max_retries=0) as client:
-            rows = run_cases(LimitedClient(), stop_on_failure=True,
-                             max_cases=request_limit, cases=cases)
+            rows = execute_suite(args.suite, LimitedClient(), request_limit)
         usage = list_calls(db_path=ledger)
         report = dict(
             mode='live_synthetic_acceptance', model=config.model,
             provider=config.provider, max_requests=request_limit, retries=0, suite=args.suite,
             max_output_tokens_per_request=512, timeout_seconds=60,
-            passed=len(rows) == len(cases) and all(row['passed'] for row in rows), cases=rows,
+            passed=len(rows) == len(case_ids) and all(row['passed'] for row in rows), cases=rows,
             attempted_requests=len(usage),
-            not_run=[case[0] for case in cases[len(rows):]],
+            not_run=case_ids[len(rows):],
             diagnostics=diagnostics,
             usage=[{key: call[key] for key in
                     ('status', 'error_type', 'input_tokens', 'output_tokens', 'total_tokens')}
@@ -112,6 +128,8 @@ def main():
                        else 'material-relevance-live.json')
         if args.suite == 'boundary':
             report_name = 'material-relevance-boundary.json'
+        elif args.suite == 'identity':
+            report_name = 'material-identity-live.json'
         report_path = Path(__file__).resolve().parents[1] / 'docs/checks' / report_name
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
