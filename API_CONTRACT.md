@@ -362,7 +362,9 @@ RouteSnapshot末尾新增可选failure_kind：no_route表示明确无可用方�
 
 # 资料收藏接口（当前工作分支）
 
-### 显式资料检索（内部流程入口，尚无网页按钮）
+### 显式资料检索
+
+网页已保存旅程的关联资料面板提供显式按钮，使用当前旅程请求和plan_id，固定max_calls=3、max_input_chars=20000、max_output_chars=4000；只检索关联资料，显式选择ID尚无网页入口。结果仅当前页面展示，不接生成或保存。刷新资料、切换旅程或需求变化后旧结果失效；丢弃响应不代表取消服务端模型调用。
 
 `POST /api/materials/retrieve` 输入对象：`trip` 为现有规划表单字符串字段（destination/start_date及days或end_date等），可选 `plan_id`、`selected_material_ids`（最多100个ID），必须显式提供 `max_calls`（整数0—10）、`max_input_chars`（整数1—20000）、`max_output_chars`（整数1—4000）。未知顶层字段拒绝。上限为初始工程防护，可后续调整，不是费用/Token预算保证。
 

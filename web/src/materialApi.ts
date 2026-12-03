@@ -45,3 +45,14 @@ export const saveMaterial = (data: MaterialInput, id?: string) => request<Materi
 )
 
 export const getPlanMaterials = (planId: string) => request<{ materials: Material[] }>(`/api/materials/plans/${encodeURIComponent(planId)}`)
+
+export interface MaterialRetrievalResult {
+  snippets: { material_id: string; title: string; text: string; source_url: string }[]
+  excluded: { material_id: string; reason: string }[]
+}
+export const retrievePlanMaterials = (planId: string, trip: Record<string, string>) =>
+  request<MaterialRetrievalResult>('/api/materials/retrieve', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plan_id: planId, trip, max_calls: 3,
+      max_input_chars: 20000, max_output_chars: 4000 }),
+  })
