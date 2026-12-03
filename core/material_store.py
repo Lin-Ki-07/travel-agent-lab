@@ -176,3 +176,35 @@ def list_plan_materials(plan_id, db_path=DB_PATH):
         return [dict(row) for row in conn.execute("""SELECT m.* FROM materials m
             JOIN material_plan_links l ON l.material_id = m.id
             WHERE l.plan_id = ? ORDER BY m.updated_at DESC, m.id""", (plan_id,))]
+
+
+def list_material_candidates(plan_id=None, selected_material_ids=None, *, db_path):
+    """Load permitted records, without reading them or judging relevance.
+
+    A missing plan ID supports explicit selection before a trip is saved.
+    The database path is required to keep the storage boundary explicit.
+    Unknown selected IDs raise KeyError rather than silently disappearing.
+    Trip existence is the caller's responsibility, as with list_plan_materials.
+    """
+    if plan_id is not None and (not isinstance(plan_id, str) or not plan_id.strip()):
+        raise ValueError('plan_id 必须是非空文本或None')
+    if selected_material_ids is None:
+        selected_material_ids = []
+    if not isinstance(selected_material_ids, (list, tuple)) or any(
+            not isinstance(mid, str) or not mid.strip() for mid in selected_material_ids):
+        raise ValueError('selected_material_ids 必须是非空资料ID的列表')
+    selected_ids = set(selected_material_ids)
+    with closing(_connect(db_path)) as conn:
+        # Key by ID so shared links and repeated selections never multiply rows.
+        candidates = {}
+        if plan_id is not None:
+            candidates.update((row['id'], dict(row)) for row in conn.execute(
+                '''SELECT m.* FROM materials m
+                JOIN material_plan_links l ON l.material_id=m.id
+                WHERE l.plan_id=?''', (plan_id,)))
+        for material_id in sorted(selected_ids):
+            row = conn.execute('SELECT * FROM materials WHERE id=?', (material_id,)).fetchone()
+            if row is None:
+                raise KeyError(material_id)
+            candidates[material_id] = dict(row)
+        return sorted(candidates.values(), key=lambda item: (item['updated_at'], item['id']), reverse=True)
