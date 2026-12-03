@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from tools.evaluate_material_relevance import CASES, run_cases
+from tools.evaluate_material_relevance import BOUNDARY_CASES, CASES, run_cases
 
 
 def safe_error_chain(exc):
@@ -33,9 +33,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--live', action='store_true')
     parser.add_argument('--max-requests', type=int, choices=range(1, len(CASES) + 1), default=6)
+    parser.add_argument('--suite', choices=('full', 'boundary'), default='full')
     args = parser.parse_args()
     if not args.live:
         parser.error('Real model calls require explicit --live and prior authorization')
+    cases = BOUNDARY_CASES if args.suite == 'boundary' else CASES
+    request_limit = min(args.max_requests, len(cases))
 
     # Only this explicit branch loads credentials; never print configuration/errors.
     from dotenv import load_dotenv
@@ -57,7 +60,7 @@ def main():
             calls = 0
 
             def generate(self, messages, system_prompt):
-                if self.calls >= args.max_requests:
+                if self.calls >= request_limit:
                     raise RuntimeError('Authorized request limit reached')
                 self.calls += 1
                 call_id = start_call(config.provider, config.model, db_path=ledger)
@@ -89,15 +92,16 @@ def main():
 
         with OpenAI(api_key=config.api_key, base_url=config.base_url,
                     timeout=60.0, max_retries=0) as client:
-            rows = run_cases(LimitedClient(), stop_on_failure=True, max_cases=args.max_requests)
+            rows = run_cases(LimitedClient(), stop_on_failure=True,
+                             max_cases=request_limit, cases=cases)
         usage = list_calls(db_path=ledger)
         report = dict(
             mode='live_synthetic_acceptance', model=config.model,
-            provider=config.provider, max_requests=args.max_requests, retries=0,
+            provider=config.provider, max_requests=request_limit, retries=0, suite=args.suite,
             max_output_tokens_per_request=512, timeout_seconds=60,
-            passed=len(rows) == len(CASES) and all(row['passed'] for row in rows), cases=rows,
+            passed=len(rows) == len(cases) and all(row['passed'] for row in rows), cases=rows,
             attempted_requests=len(usage),
-            not_run=[case[0] for case in CASES[len(rows):]],
+            not_run=[case[0] for case in cases[len(rows):]],
             diagnostics=diagnostics,
             usage=[{key: call[key] for key in
                     ('status', 'error_type', 'input_tokens', 'output_tokens', 'total_tokens')}
@@ -106,6 +110,8 @@ def main():
         )
         report_name = ('material-relevance-diagnostic.json' if args.max_requests == 1
                        else 'material-relevance-live.json')
+        if args.suite == 'boundary':
+            report_name = 'material-relevance-boundary.json'
         report_path = Path(__file__).resolve().parents[1] / 'docs/checks' / report_name
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
