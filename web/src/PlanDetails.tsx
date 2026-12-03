@@ -1,6 +1,7 @@
 import type { CreatePlanResponse, EditDayRequest } from './api'
 import ItineraryView from './ItineraryView'
 import EvidenceView from './EvidenceView'
+import PlanMaterials from './PlanMaterials'
 
 export interface PlanDetailsProps {
   plan: CreatePlanResponse
@@ -51,6 +52,7 @@ export default function PlanDetails({ plan, notice, isSaved, saving, savingEdit,
               replanningRoutes={replanningRoutes}
               onReplanRoutes={onReplanRoutes}
             />
+            {isSaved && <PlanMaterials key={plan.plan_id} planId={plan.plan_id} />}
             <EvidenceView evidence={plan.itinerary.web_evidence ?? ''} />
     </div>
   )

@@ -359,3 +359,27 @@ RouteSnapshot末尾新增可选failure_kind：no_route表示明确无可用方�
 - 手机`GET /sync/collection`：必须Bearer认证，返回`{protocol_version:1,collection_version:1,plans:[...]}`。每份plan含`protocol_version/schema_version:1,plan_id,revision,read_only:true,itinerary`；只有明确选中项，最多8MiB。只读服务不暴露业务API或PUT上传接口。
 
 手机检查只预览；用户确认后以一次SQLite更新合并整个批次，按plan_id更新，未选中资料不删除。网络/校验/本地保存失败保留旧资料。电脑快照更新仅由Web显式选择动作触发，不自动重新查询地图/天气或模型。资料、令牌、二维码不得记录在访问日志中。
+
+# 资料收藏接口（当前工作分支）
+
+- `GET /api/materials/{id}/plans` 返回 `{ "plans": [...] }`，仅列仍存在的已保存旅程摘要。
+- `PUT /api/materials/{id}/plans/{plan_id}` 输入 `{ "linked": true/false }`，返回最新关联旅程；必须为布尔值，否则422。关联未知旅程/资料404；取消不存在的关联幂等成功，允许取消已删除旅程的残留关系。
+- 独立多对多关联表不改动资料或行程，关联不触发读取/外部服务。已删除旅程的残留ID仅被隐藏，暂未做跨库清理。
+
+- `POST /api/materials/{id}/read` 显式读取，返回更新后的资料；404不存在，409表示读取期间原始链接/正文已改变。提取故障以200及 `read_status=failed` 返回并保留原输入。
+- 返回新增 `read_status`（unread/ready/failed）、`read_text`、`read_error`、`read_at`。有粘贴正文优先本地读取，否则Tavily extract一次，无自动重试/搜索/模型。正文最大100000字符，超长拒绝；错误脱敏。
+- 修改url/content重置读取字段，标题/备注/归类修改保留结果；读取结果按原始url/content条件写入，避免慢请求覆盖已改内容。读取中为当前页面临时状态，重载后可再次显式触发。
+
+- `GET /api/materials/folders` 返回 `{ "folders": [{ "id": "…", "name": "…" }] }`。
+- `POST /api/materials/folders` 输入 `{ "name": "青岛" }`，创建成功201；名称去首尾空白后1–60字符，同名或非法名称422。
+- 资料返回新增 `folder_id`，为null表示未分类。新增/编辑可传有效文件夹ID或null；编辑省略此字段保留原归类，不存在的文件夹422。旧数据库自动增加可空字段，保留全部原资料。
+
+- `GET /api/materials`：返回 `{ "materials": [...] }`，按修改时间倒序。
+- `POST /api/materials`：创建资料，成功201；输入 `title`、`url`、`content`、`notes`，返回完整资料。
+- `PUT /api/materials/{id}`：完整替换可编辑字段；成功200，不存在404。
+- 标题必填且最多200字符；url/content至少一项非空，url仅HTTP/HTTPS且不含账号密码；正文最多100000字符、备注10000字符、URL4096字符。错误422。
+- 返回字段另含 `id`、`created_at`、`updated_at`。数据保存在本机 `data/materials.db`，不与行程库混写。保存/列表不发起网页读取、模型或搜索调用；读取需显式调用read接口，关联使用plans接口。
+
+### 同链接收藏冲突
+
+POST /api/materials 或 PUT /api/materials/{id} 的新链接与已有资料完整URL（去首尾空白）相同时，返回409，detail为 {code: "duplicate_url", material: 已有资料对象}。事务内串行检查防止并发重复新增；不更改原记录、时间或关联。原链接未变化的编辑保留兼容性，旧重复不自动合并。空URL的文本收藏不受此规则限制。
