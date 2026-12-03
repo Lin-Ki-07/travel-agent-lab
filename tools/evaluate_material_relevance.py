@@ -26,16 +26,18 @@ CASES = (
 )
 
 
-def run_cases(llm):
+def run_cases(llm, *, stop_on_failure=False, max_cases=len(CASES)):
     """At most six generate calls, no retries here; client retries are caller policy.
 
     Quotes must include the target sentence and exclude off-city text. This fixed
     rubric is deliberately strict; a failed result needs human review. Passing
     does not establish factual correctness, independence or R01–R13 completion.
     """
+    if type(max_cases) is not int or not 1 <= max_cases <= len(CASES):
+        raise ValueError('max_cases must be between 1 and the case count')
     trip = TripRequest("青岛", date(2027, 5, 1), 3, preferences=["海边散步"])
     rows = []
-    for case_id, title, body, expected, required, forbidden in CASES:
+    for case_id, title, body, expected, required, forbidden in CASES[:max_cases]:
         material = dict(id=case_id, title=title, url="", read_status="ready", read_text=body)
         result = retrieve_material_snippets(
             trip, [material], llm, max_calls=1,
@@ -51,6 +53,8 @@ def run_cases(llm):
                   (not forbidden or all(forbidden not in quote for quote in quotes)))
         rows.append(dict(case=case_id, expected=expected, actual=actual,
                          passed=passed, quotes=quotes, excluded=reasons))
+        if stop_on_failure and reasons == ['relevance_failed']:
+            break
     return rows
 
 

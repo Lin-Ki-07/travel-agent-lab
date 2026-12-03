@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from tools.evaluate_material_relevance import run_cases
+from tools.evaluate_material_relevance import CASES, run_cases
 
 
 def safe_error_chain(exc):
@@ -32,6 +32,7 @@ def safe_error_chain(exc):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--live', action='store_true')
+    parser.add_argument('--max-requests', type=int, choices=range(1, len(CASES) + 1), default=6)
     args = parser.parse_args()
     if not args.live:
         parser.error('Real model calls require explicit --live and prior authorization')
@@ -56,7 +57,7 @@ def main():
             calls = 0
 
             def generate(self, messages, system_prompt):
-                if self.calls >= 6:
+                if self.calls >= args.max_requests:
                     raise RuntimeError('Authorized request limit reached')
                 self.calls += 1
                 call_id = start_call(config.provider, config.model, db_path=ledger)
@@ -88,20 +89,24 @@ def main():
 
         with OpenAI(api_key=config.api_key, base_url=config.base_url,
                     timeout=60.0, max_retries=0) as client:
-            rows = run_cases(LimitedClient())
+            rows = run_cases(LimitedClient(), stop_on_failure=True, max_cases=args.max_requests)
         usage = list_calls(db_path=ledger)
         report = dict(
             mode='live_synthetic_acceptance', model=config.model,
-            provider=config.provider, max_requests=6, retries=0,
+            provider=config.provider, max_requests=args.max_requests, retries=0,
             max_output_tokens_per_request=512, timeout_seconds=60,
-            passed=all(row['passed'] for row in rows), cases=rows,
+            passed=len(rows) == len(CASES) and all(row['passed'] for row in rows), cases=rows,
+            attempted_requests=len(usage),
+            not_run=[case[0] for case in CASES[len(rows):]],
             diagnostics=diagnostics,
             usage=[{key: call[key] for key in
                     ('status', 'error_type', 'input_tokens', 'output_tokens', 'total_tokens')}
                    for call in usage],
             limits='Single run of short synthetic texts; no factual, long-text, dedup or end-to-end acceptance.',
         )
-        report_path = Path(__file__).resolve().parents[1] / 'docs/checks/material-relevance-live.json'
+        report_name = ('material-relevance-diagnostic.json' if args.max_requests == 1
+                       else 'material-relevance-live.json')
+        report_path = Path(__file__).resolve().parents[1] / 'docs/checks' / report_name
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
         print(json.dumps(report, ensure_ascii=True, indent=2))
