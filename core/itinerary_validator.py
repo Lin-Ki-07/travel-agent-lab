@@ -80,8 +80,7 @@ def parse_itinerary(
     try:
         data = json.loads(extract_json_text(raw))
     except json.JSONDecodeError as exc:
-        # 记录原始输出的前若干字符，便于定位模型实际返回的格式；不记录密钥。
-        logger.warning("行程 JSON 解析失败，模型原始输出（截断）：%r", raw[:2000])
+        logger.warning("行程 JSON 解析失败，位置 %d", exc.pos)
         raise ValueError("模型输出不是合法 JSON") from exc
 
     if not isinstance(data, dict):

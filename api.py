@@ -1,5 +1,9 @@
 from dataclasses import asdict
 from uuid import uuid4
+from collections import OrderedDict
+from threading import Lock
+from time import monotonic
+from sqlite3 import Error as SQLiteError
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -9,6 +13,10 @@ from pydantic import ValidationError, BaseModel, Field, ConfigDict, StrictStr
 from core.material_store import list_material_candidates, DB_PATH as MATERIAL_DB_PATH
 from core.material_retrieval import retrieve_material_snippets
 from core.material_analysis import analyze_materials
+from core.material_supplement import run_supplement
+from core.material_draft import draft_sources, generate_material_draft, required_places
+from tools.material_search import search_material_candidates
+from tools.amap_place_tool import search_amap_places
 from core.trip_input import parse_trip_request
 
 from agents.conversation_agent import ConversationAgent
@@ -59,7 +67,8 @@ async def model_request_context(request, call_next):
     label = {"/api/plans": "planning", "/api/plans/parse": "requirement_parse",
              "/api/chat": "conversation",
              "/api/materials/retrieve": "material_relevance",
-             "/api/materials/analyze": "material_analysis"}.get(path, "other")
+             "/api/materials/analyze": "material_analysis",
+             "/api/materials/draft": "material_draft"}.get(path, "other")
     if path.endswith("/edit-draft"):
         label = "edit_description"
     purpose_token = purpose.set(label)
@@ -131,6 +140,141 @@ class MaterialAnalysisRequest(BaseModel):
     max_coverage_output_chars: int = Field(default=4000, strict=True, ge=1, le=4000)
 
 
+_material_analyses = OrderedDict()
+_material_analyses_lock = Lock()
+
+
+class MaterialPlaceRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    analysis_id: StrictStr
+    keyword: StrictStr = Field(min_length=1, max_length=64)
+
+
+class MaterialDraftRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    analysis_id: StrictStr
+
+
+@app.post('/api/materials/draft')
+def create_material_draft(body: MaterialDraftRequest):
+    with _material_analyses_lock:
+        saved = _material_analyses.get(body.analysis_id)
+        if saved is None or monotonic() - saved['created'] > 900:
+            raise HTTPException(409, '分析已失效，请重新分析')
+        if saved.get('draft_running'):
+            raise HTTPException(409, '草案正在生成')
+        choices = {name: place for name, place in saved['place_choices'].items() if place is not None}
+        trip = saved['trip']
+        if trip.days > 30:
+            raise HTTPException(422, '资料草案最多支持30天')
+        required = required_places(trip.preferences)
+        if missing := [name for name in required if name not in choices]:
+            raise HTTPException(422, '请先核对并确认必去地点：' + '、'.join(missing))
+        if not choices:
+            raise HTTPException(422, '请先核对并确认至少一个规划地点')
+        sources = draft_sources(saved['snippets'], saved['result'])
+        if not sources:
+            raise HTTPException(422, '请先补充可引用的资料或搜索候选')
+        places = list({place.place_id: place for place in choices.values()}.values())
+        required_ids = {choices[name].place_id for name in required}
+        gaps = saved['gaps']
+        saved['draft_running'] = True
+    try:
+        itinerary, citations = generate_material_draft(
+            _LazyMaterialModel(), trip, places, required_ids, sources, gaps,
+        )
+        plan_id = uuid4().hex
+        generated_plans[plan_id] = itinerary
+        return dict(plan_id=plan_id, itinerary=asdict(itinerary), citations=citations,
+                    sources=itinerary.material_snapshot['sources'], unresolved_gaps=gaps)
+    except (ValueError, RuntimeError, LLMError, TypeError, AttributeError, KeyError, OverflowError):
+        raise HTTPException(502, '草案生成失败或未通过校验，请检查依据后重试') from None
+    finally:
+        with _material_analyses_lock:
+            saved['draft_running'] = False
+
+
+@app.post('/api/materials/places')
+def lookup_material_place(body: MaterialPlaceRequest):
+    keyword = body.keyword.strip()
+    with _material_analyses_lock:
+        saved = _material_analyses.get(body.analysis_id)
+        if saved is None or monotonic() - saved['created'] > 900:
+            raise HTTPException(409, '分析已失效，请重新分析')
+        if not keyword or not any(keyword in text for text in saved['place_sources']):
+            raise HTTPException(422, '请输入采用片段或旅行偏好中的地名原文')
+        lookups = saved['place_lookups']
+        if keyword in lookups:
+            if lookups[keyword] is None:
+                raise HTTPException(409, '该地名正在查询')
+            return lookups[keyword]
+        if len(lookups) >= 3:
+            raise HTTPException(409, '本次分析已查询三个地名')
+        lookups[keyword] = None
+    result = dict(status='failed', candidates=[])
+    try:
+        places = search_amap_places(saved['trip'].destination, keyword)
+        unique = {}
+        for place in places:
+            unique.setdefault(place.place_id, place)
+        result = dict(status='candidates' if unique else 'no_match', candidates=list(unique.values()))
+    except (RuntimeError, ValueError):
+        pass
+    finally:
+        with _material_analyses_lock:
+            lookups[keyword] = result
+    return result
+
+
+class MaterialPlaceChoice(MaterialPlaceRequest):
+    place_id: StrictStr | None
+
+
+@app.put('/api/materials/places/choice')
+def choose_material_place(body: MaterialPlaceChoice):
+    keyword = body.keyword.strip()
+    with _material_analyses_lock:
+        saved = _material_analyses.get(body.analysis_id)
+        if saved is None or monotonic() - saved['created'] > 900:
+            raise HTTPException(409, '分析已失效，请重新分析')
+        lookup = saved['place_lookups'].get(keyword)
+        if lookup is None:
+            raise HTTPException(409, '请先完成该地名查询')
+        choice = next((p for p in lookup['candidates'] if p.place_id == body.place_id), None)
+        if body.place_id is not None and choice is None:
+            raise HTTPException(422, '请选择本次查询返回的候选地点')
+        saved['place_choices'][keyword] = choice
+        return dict(place=choice)
+
+
+class MaterialSupplementRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    analysis_id: StrictStr
+    max_searches: int = Field(strict=True, ge=0, le=3)
+
+
+@app.post('/api/materials/supplement')
+def supplement_saved_materials(body: MaterialSupplementRequest):
+    with _material_analyses_lock:
+        saved = _material_analyses.get(body.analysis_id)
+        if saved is None or monotonic() - saved['created'] > 900:
+            raise HTTPException(status_code=409, detail='分析结果已失效，请重新分析资料')
+        if saved['running']:
+            raise HTTPException(status_code=409, detail='该分析正在补搜，请等待完成')
+        if saved['result'] is not None:
+            return saved['result']
+        saved['running'] = True
+    try:
+        result = run_supplement(saved['trip'], saved['gaps'], search_material_candidates,
+                                max_searches=body.max_searches)
+        with _material_analyses_lock:
+            saved['result'] = result
+        return result
+    finally:
+        with _material_analyses_lock:
+            saved['running'] = False
+
+
 def _material_scope(body):
     try:
         request = parse_trip_request(body.trip)
@@ -187,7 +331,19 @@ def analyze_saved_materials(body: MaterialAnalysisRequest):
             max_coverage_output_chars=body.max_coverage_output_chars)
     except (ValueError, LLMError) as exc:
         raise HTTPException(status_code=502, detail='资料分析服务不可用，请核对配置或用量后重试') from exc
-    return asdict(result)
+    identifier = uuid4().hex
+    with _material_analyses_lock:
+        now = monotonic()
+        for key in list(_material_analyses):
+            if now - _material_analyses[key]['created'] > 900:
+                del _material_analyses[key]
+        while len(_material_analyses) >= 100:
+            _material_analyses.popitem(last=False)
+        _material_analyses[identifier] = dict(created=now, trip=request,
+            place_sources=[s.text for s in result.retrieval.snippets] + list(request.preferences),
+            snippets=result.retrieval.snippets, place_lookups={}, place_choices={},
+            gaps=asdict(result)['gaps'], running=False, result=None)
+    return dict(asdict(result), analysis_id=identifier)
 
 
 @app.post("/api/plans")
@@ -322,7 +478,10 @@ def save_plan(plan_id: str) -> dict:
     if itinerary is None:
         raise HTTPException(status_code=404, detail="行程不存在")
 
-    save_itinerary(plan_id, itinerary)
+    try:
+        save_itinerary(plan_id, itinerary)
+    except (OSError, SQLiteError):
+        raise HTTPException(503, '暂时无法保存行程，请重试') from None
     return {"plan_id": plan_id, "saved": True}
 
 

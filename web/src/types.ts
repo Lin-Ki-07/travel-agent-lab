@@ -109,4 +109,17 @@ export interface Itinerary {
   estimated_total_cny: number | null
   generated_at: string
   web_evidence?: string
+  material_snapshot?: MaterialSnapshot | null
+}
+
+export interface MaterialSource {
+  kind: 'saved' | 'search'
+  title: string
+  text: string
+  url: string
+}
+
+export interface MaterialSnapshot {
+  sources: Record<string, MaterialSource>
+  activities: { date: string; place: string; description: string; start_time: string; citation_ids: string[] }[]
 }
