@@ -13,27 +13,31 @@ def _connect(db_path):
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    conn.execute('PRAGMA foreign_keys = ON')
-    conn.execute('''CREATE TABLE IF NOT EXISTS material_folders (
-        id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE)''')
-    conn.execute('''CREATE TABLE IF NOT EXISTS materials (
-        id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL,
-        content TEXT NOT NULL, notes TEXT NOT NULL,
-        created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
-    if 'folder_id' not in {row['name'] for row in conn.execute('PRAGMA table_info(materials)')}:
-        conn.execute('ALTER TABLE materials ADD COLUMN folder_id TEXT REFERENCES material_folders(id)')
-    columns = {row['name'] for row in conn.execute('PRAGMA table_info(materials)')}
-    for name, definition in [('read_status', "TEXT NOT NULL DEFAULT 'unread'"),
-                             ('read_text', "TEXT NOT NULL DEFAULT ''"),
-                             ('read_error', "TEXT NOT NULL DEFAULT ''"), ('read_at', 'TEXT')]:
-        if name not in columns:
-            conn.execute(f'ALTER TABLE materials ADD COLUMN {name} {definition}')
-    conn.commit()
-    conn.execute('''CREATE TABLE IF NOT EXISTS material_plan_links (
-        material_id TEXT NOT NULL REFERENCES materials(id), plan_id TEXT NOT NULL,
-        PRIMARY KEY(material_id, plan_id))''')
-    conn.commit()
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA foreign_keys = ON')
+        with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            conn.execute('''CREATE TABLE IF NOT EXISTS material_folders (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE)''')
+            conn.execute('''CREATE TABLE IF NOT EXISTS materials (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL,
+                content TEXT NOT NULL, notes TEXT NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
+            if 'folder_id' not in {row['name'] for row in conn.execute('PRAGMA table_info(materials)')}:
+                conn.execute('ALTER TABLE materials ADD COLUMN folder_id TEXT REFERENCES material_folders(id)')
+            columns = {row['name'] for row in conn.execute('PRAGMA table_info(materials)')}
+            for name, definition in [('read_status', "TEXT NOT NULL DEFAULT 'unread'"),
+                                     ('read_text', "TEXT NOT NULL DEFAULT ''"),
+                                     ('read_error', "TEXT NOT NULL DEFAULT ''"), ('read_at', 'TEXT')]:
+                if name not in columns:
+                    conn.execute(f'ALTER TABLE materials ADD COLUMN {name} {definition}')
+            conn.execute('''CREATE TABLE IF NOT EXISTS material_plan_links (
+                material_id TEXT NOT NULL REFERENCES materials(id), plan_id TEXT NOT NULL,
+                PRIMARY KEY(material_id, plan_id))''')
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 

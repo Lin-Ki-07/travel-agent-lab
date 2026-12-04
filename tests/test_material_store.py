@@ -1,6 +1,8 @@
 import tempfile
 import sqlite3
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +20,17 @@ class MaterialTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_concurrent_first_reads_initialize_one_database(self):
+        start = Barrier(8, timeout=5)
+
+        def read(index):
+            start.wait()
+            return (list_materials if index % 2 else list_folders)(self.db)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertEqual(list(pool.map(read, range(8))), [[]] * 8)
+        self.assertEqual(save_material({'title': '清单', 'content': '正文'}, db_path=self.db)['read_status'], 'unread')
 
     def test_save_and_update_survive_independent_connections(self):
         with patch('requests.sessions.Session.request', side_effect=AssertionError('unexpected network')):
