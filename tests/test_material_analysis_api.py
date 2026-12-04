@@ -177,3 +177,35 @@ class MaterialAnalysisApiTests(unittest.TestCase):
         self.assertEqual(count['reason'], 'relation_conflict')
         self.assertEqual(count['relations']['groups'][0]['status'], 'conflict')
         self.assertEqual(len(count['relations']['groups'][0]['conflict_pairs']), 1)
+
+    def test_coverage_stage_and_gaps_serialized_and_failure_keeps_count(self):
+        self.save('小麦岛看海')
+        self.body['trip']['preferences'] = '看海,吃海鲜'
+
+        def answer(messages, system_prompt):
+            payload = json.loads(messages[0].content)
+            if 'snippets' in payload:
+                return json.dumps(dict(requirements=[dict(need='看海', status='supported', evidence=[
+                    dict(material_id=payload['snippets'][0]['material_id'], quote='小麦岛看海')]),
+                    dict(need='吃海鲜', status='missing', evidence=[])], checks=[]))
+            return self.answer(messages, system_prompt)
+
+        self.model.generate.side_effect = answer
+        response = self.post(max_coverage_calls=1)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual((data['relevance_calls'], data['pair_calls'], data['coverage_calls']), (1, 0, 1))
+        self.assertEqual([g['kind'] for g in data['gaps']], ['insufficient_materials', 'need_missing'])
+        self.assertEqual(data['gaps'][1]['need'], '吃海鲜')
+        self.assertEqual(data['count']['independent_count'], 1)
+        self.assertEqual(self.post(max_coverage_calls=2).status_code, 422)
+        self.model.generate.side_effect = [json.dumps(dict(status='relevant', quotes=['小麦岛看海'])),
+                                           LLMError('synthetic')]
+        data = self.post(max_coverage_calls=1).json()
+        self.assertEqual(data['count']['independent_count'], 1)
+        self.assertIn('coverage_unresolved', [g['kind'] for g in data['gaps']])
+        self.model.generate.side_effect = [json.dumps(dict(status='relevant', quotes=['小麦岛看海'])),
+                                           UsageRecordingError('开始', 'synthetic-coverage-id')]
+        response = self.post(max_coverage_calls=1)
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn('synthetic-coverage-id', response.text)

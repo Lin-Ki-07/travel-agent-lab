@@ -20,7 +20,8 @@ test('显式分析传入当前旅程及两阶段限定额度，不额外请求',
     assert.deepEqual(JSON.parse(calls[0].init.body), { plan_id: 'trip-a', trip,
       max_relevance_calls: 3, max_pair_calls: 3,
       max_relevance_input_chars: 20000, max_relevance_output_chars: 4000,
-      max_pair_input_chars: 20000, max_pair_output_chars: 4000 })
+      max_pair_input_chars: 20000, max_pair_output_chars: 4000,
+      max_coverage_calls: 1, max_coverage_input_chars: 20000, max_coverage_output_chars: 4000 })
     assert.deepEqual(trip, before)
   } finally { globalThis.fetch = original }
 })

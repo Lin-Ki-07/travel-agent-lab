@@ -86,11 +86,19 @@ export interface MaterialAnalysisResult {
   }
   relevance_calls: number
   pair_calls: number
+  coverage_calls: number
+  coverage: {
+    requirements: { need: string; status: 'supported' | 'missing' | 'uncertain'; evidence: { material_id: string; quote: string }[] }[]
+    checks: { kind: string; evidence: { material_id: string; quote: string }[] }[]
+    reason: string | null
+  }
+  gaps: { kind: string; need: string; evidence: { material_id: string; quote: string }[] }[]
 }
 export const analyzePlanMaterials = (planId: string, trip: Record<string, string>) =>
   request<MaterialAnalysisResult>('/api/materials/analyze', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ plan_id: planId, trip, max_relevance_calls: 3, max_pair_calls: 3,
       max_relevance_input_chars: 20000, max_relevance_output_chars: 4000,
-      max_pair_input_chars: 20000, max_pair_output_chars: 4000 }),
+      max_pair_input_chars: 20000, max_pair_output_chars: 4000,
+      max_coverage_calls: 1, max_coverage_input_chars: 20000, max_coverage_output_chars: 4000 }),
   })

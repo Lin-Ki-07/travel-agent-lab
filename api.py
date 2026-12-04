@@ -126,6 +126,9 @@ class MaterialAnalysisRequest(BaseModel):
     max_relevance_output_chars: int = Field(strict=True, ge=1, le=4000)
     max_pair_input_chars: int = Field(strict=True, ge=1, le=20000)
     max_pair_output_chars: int = Field(strict=True, ge=1, le=4000)
+    max_coverage_calls: int = Field(default=0, strict=True, ge=0, le=1)
+    max_coverage_input_chars: int = Field(default=20000, strict=True, ge=1, le=20000)
+    max_coverage_output_chars: int = Field(default=4000, strict=True, ge=1, le=4000)
 
 
 def _material_scope(body):
@@ -178,7 +181,10 @@ def analyze_saved_materials(body: MaterialAnalysisRequest):
             max_relevance_input_chars=body.max_relevance_input_chars,
             max_relevance_output_chars=body.max_relevance_output_chars,
             max_pair_input_chars=body.max_pair_input_chars,
-            max_pair_output_chars=body.max_pair_output_chars)
+            max_pair_output_chars=body.max_pair_output_chars,
+            max_coverage_calls=body.max_coverage_calls,
+            max_coverage_input_chars=body.max_coverage_input_chars,
+            max_coverage_output_chars=body.max_coverage_output_chars)
     except (ValueError, LLMError) as exc:
         raise HTTPException(status_code=502, detail='资料分析服务不可用，请核对配置或用量后重试') from exc
     return asdict(result)
