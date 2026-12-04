@@ -374,6 +374,14 @@ RouteSnapshot末尾新增可选failure_kind：no_route表示明确无可用方�
 
 ### 显式资料分析与独立计数
 
+2026-12-03缺口扩展：analyze可另传`max_coverage_calls`（严格整数0/1，默认0）、`max_coverage_input_chars`（1—20000，默认20000）、`max_coverage_output_chars`（1—4000，默认4000）。旧调用默认不追加模型请求；网页显式传1，最多3次相关性+3次关系+1次覆盖，共7次generate，点击前提示。所有限制在首次模型调用前校验。
+
+响应新增`coverage_calls`、`coverage:{requirements,checks,reason}`及`gaps`。requirements按trip.preferences逐项保留原文，status为supported/missing/uncertain，supported必须有本次相关片段证据；其他状态证据为空。checks的kind为key_fact/conflict/place_ambiguity，每项必须有证据，conflict至少两份资料。证据为`{material_id,quote}`，连续逐字匹配本次相关片段，拒绝遗漏/重排需求、越界及伪造引用。语义正确性仍依赖模型，未判断事实时效或官方真实性。
+
+gaps项为`{kind,need,evidence}`：insufficient_materials（采用集独立数少于3）、relation_unresolved/relation_conflict、retrieval_incomplete、coverage_unresolved、need_missing/need_uncertain、key_fact/conflict/place_ambiguity。数量>=3也独立检查偏好和关键事实；不返回“资料充分”保证。无片段不调用覆盖模型，偏好标本次缺依据；未读/失败/限额等保留检索不完整。覆盖超长/额度0/失败/非法输出保留coverage.reason并输出覆盖待判断，原检索/计数保留；账本故障502。没有偏好时仍可检查关键事实；覆盖模型只见相关片段，不见全文，片段外事实不能视为已核实。
+
+网页显示“待补充与核实”、逐项需求依据及待核实原文；本组只输出缺口，不执行搜索、地点核对或修改行程。离线测试与合成浏览器通过；提示词明确需求信息与事实/地点可靠性分开、泛指类别缺地址不自动构成具体地点歧义，修正后的4例固定真实覆盖回归全部通过，不代表未见样本/长文稳定性或事实已核实。
+
 `POST /api/materials/analyze` 串联相关性检索、仅相关ID配对和保守计数。网页已保存旅程的关联资料面板提供“分析关联资料”按钮，使用当前trip和plan_id，每阶段最多3次、每次输入20000/输出4000字符，点击前提示可能产生费用；最多6次generate，不含底层SDK重试。独立于原retrieve接口，不在GET、收藏、读取或关联时自动调用。
 
 页面显示本次采用集去重数或“独立资料数量待判断”、冲突/未完成原因、原相关片段与来源、未采用资料；可展开逐对关系和双方原文。明确数量不代表覆盖充分，结果不修改行程。分析中禁重复提交，刷新/切旅程丢弃旧响应；需求变化按当前请求key重建组件使旧结果失效（代码路径，未单独浏览器模拟需求编辑）。桌面合成API浏览器验收通过计数0/2、待判断/冲突、引用/来源、失败重试及慢响应切旅程/刷新；另有4例合成短文真实关系验收通过，手机专项暂缓。

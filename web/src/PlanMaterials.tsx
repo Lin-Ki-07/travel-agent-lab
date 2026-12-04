@@ -15,6 +15,17 @@ const reasons: Record<string, string> = {
   pair_input_too_long: '正文过长，本对未判断', pair_output_too_long: '关系响应过长，本对未采用',
   pair_call_limit: '达到关系判断上限，本对未判断',
   pair_not_run_after_failure: '前一对调用失败，本对未判断', pair_not_assessed: '本对尚未判断',
+  coverage_failed: '覆盖判断失败，可重试', coverage_call_limit: '本次未启用覆盖判断',
+  coverage_input_too_long: '相关片段过长，覆盖待判断', coverage_output_too_long: '覆盖响应过长，尚未采用',
+  invalid_coverage_output: '覆盖依据未通过校验', no_coverage_evidence: '本次没有可用相关片段',
+}
+const gapLabels: Record<string, string> = {
+  insufficient_materials: '有效独立资料少于3条，需补充一般资料',
+  relation_unresolved: '资料关系待判断，不能确认数量达标', relation_conflict: '资料关系冲突，需先核实',
+  retrieval_incomplete: '部分资料未完成相关性判断或尚未读取', coverage_unresolved: '需求覆盖待判断',
+  need_missing: '本次资料缺少需求依据', need_uncertain: '需求依据尚不明确',
+  key_fact: '预约、开放时间或票价等关键事实需查官方来源', conflict: '资料信息相互冲突，需核实',
+  place_ambiguity: '地点含糊或同名，需核对真实地点',
 }
 
 export default function PlanMaterials({ planId, trip }: { planId: string; trip: Itinerary['request'] }) {
@@ -68,13 +79,32 @@ export default function PlanMaterials({ planId, trip }: { planId: string; trip: 
     <button type="button" disabled={loading || !!error || !items.length || retrieving} onClick={retrieve}>
       {retrieving ? '正在分析…' : '分析关联资料'}
     </button>
-    <p className="muted">点击后调用模型，可能产生费用；每次最多判断3份已读取资料和3对关系，长文可能跳过。分析不修改行程。</p>
+    <p className="muted">点击后调用模型，可能产生费用；每次最多判断3份已读取资料、3对关系及1次需求覆盖，长文可能跳过。分析不修改行程。</p>
     {retrievalError && <p role="alert">{retrievalError}</p>}
     {result && retrieval && <div aria-label="资料分析结果" aria-live="polite">
       <h4>{result.count.independent_count == null ? '独立资料数量待判断' : `本次采用资料去重后：${result.count.independent_count} 条`}</h4>
       {result.count.reason === 'relation_conflict' ? <p>同篇与不同信息的判断相互冲突，暂不确认数量。</p> :
         result.count.reason === 'relation_unresolved' && <p>部分资料关系尚未确认，暂不确认数量。</p>}
       <p className="muted">数量仅针对本次取得相关片段的资料；未判断的资料不计入，多个片段不重复计数。达到3条仍需检查需求缺口和关键事实。</p>
+      {result.gaps && <div aria-label="资料缺口">
+        <h4>待补充与核实</h4>
+        {result.gaps.length ? <ul>{result.gaps.map((gap, index) => <li key={index}>
+          {gapLabels[gap.kind] ?? '待进一步核实'}{gap.need ? `：${gap.need}` : ''}
+          {gap.evidence.map((evidence, i) => <blockquote className="plan-material-text" key={i}>
+            {title(evidence.material_id)}：{evidence.quote}
+          </blockquote>)}
+        </li>)}</ul> : <p>本次未识别出上述缺口，仍不代表资料完整或事实已核实。</p>}
+        {result.coverage.reason && <p>{reasons[result.coverage.reason] ?? '覆盖尚未完成判断'}</p>}
+        <p className="muted">缺口基于本次采用片段，尚未执行补搜或地点核对。</p>
+        {result.coverage.requirements.length > 0 && <details><summary>查看逐项需求依据</summary>
+          {result.coverage.requirements.map((need, index) => <div key={index}>
+            <h4>{need.need}：{{ supported: '有相关依据', missing: '缺少依据', uncertain: '待判断' }[need.status]}</h4>
+            {need.evidence.map((evidence, i) => <blockquote className="plan-material-text" key={i}>
+              {title(evidence.material_id)}：{evidence.quote}
+            </blockquote>)}
+          </div>)}
+        </details>}
+      </div>}
       <h4>本次相关片段</h4>
       <p className="muted">仅供参考，尚未用于行程；相关不代表事实准确或仍有效。</p>
       {retrieval.snippets.length ? retrieval.snippets.map((snippet, index) => <div key={`${snippet.material_id}:${index}`}>

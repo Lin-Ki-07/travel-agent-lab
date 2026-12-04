@@ -12,9 +12,14 @@ from time import perf_counter
 
 from tools.evaluate_material_relevance import BOUNDARY_CASES, CASES, run_cases
 from tools.evaluate_material_identity import CASES as PAIR_CASES, run_cases as run_pair_cases
+from tools.evaluate_material_coverage import CASES as COVERAGE_CASES, run_cases as run_coverage_cases
 
 
 def suite_case_ids(suite):
+    if suite == 'coverage-conflict':
+        return [COVERAGE_CASES[-1][0]]
+    if suite == 'coverage':
+        return [case[0] for case in COVERAGE_CASES]
     if suite == 'identity':
         return [case.identifier for case in PAIR_CASES]
     if suite not in ('full', 'boundary'):
@@ -23,6 +28,10 @@ def suite_case_ids(suite):
 
 
 def execute_suite(suite, llm, request_limit):
+    if suite == 'coverage-conflict':
+        return run_coverage_cases(llm, max_cases=request_limit, cases=COVERAGE_CASES[-1:])
+    if suite == 'coverage':
+        return run_coverage_cases(llm, max_cases=request_limit)
     if suite == 'identity':
         return run_pair_cases(llm, max_cases=request_limit)
     suite_case_ids(suite)  # Validate before executing anything.
@@ -66,8 +75,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--live', action='store_true')
     parser.add_argument('--max-requests', type=int, choices=range(1, len(CASES) + 1), default=6)
-    parser.add_argument('--suite', choices=('full', 'boundary', 'identity'), default='full')
-    parser.add_argument('--max-output-tokens', type=int, choices=(512, 1024), default=512)
+    parser.add_argument('--suite', choices=('full', 'boundary', 'identity', 'coverage', 'coverage-conflict'), default='full')
+    parser.add_argument('--max-output-tokens', type=int, choices=(512, 1024, 2048), default=512)
     args = parser.parse_args()
     if not args.live:
         parser.error('Real model calls require explicit --live and prior authorization')
@@ -149,6 +158,10 @@ def main():
             report_name = 'material-relevance-boundary.json'
         elif args.suite == 'identity':
             report_name = 'material-identity-live.json'
+        elif args.suite == 'coverage':
+            report_name = 'material-coverage-live.json'
+        elif args.suite == 'coverage-conflict':
+            report_name = 'material-coverage-conflict-live.json'
         report_path = Path(__file__).resolve().parents[1] / 'docs/checks' / report_name
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
