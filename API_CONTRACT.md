@@ -1,12 +1,4 @@
-# v0.5.0 本地 API 契约
-
-`POST /api/materials/draft` 接收 `analysis_id`，按当前分析提供的确认地点和资料生成一次草案。结果包含新 `plan_id`、`itinerary`、按日和活动位置排列的 `citations`、仅包含已引用编号的 `sources` 及 `unresolved_gaps`。分析过期或正在生成返回 409，缺少确认地点或资料返回 422，模型失败或输出校验失败返回 502。
-
-使用 `POST /api/plans/{plan_id}/save` 显式保存草案，保存暂时失败返回 503，可用同一 ID 重试。保存后 `GET /api/plans/{plan_id}` 在 `itinerary.material_snapshot` 返回生成时引用的来源、活动和未解决缺口。旧行程该字段为 `null`。快照与当前关联资料独立，修改收藏或编辑行程后仍保留生成时记录。
-
-`POST /api/materials/places` 接收 `analysis_id`、`keyword`。地名必须出现在本次采用片段或旅行偏好中，按分析的目的地查询高德。同一分析最多查询三个不同地名，重复查询返回缓存。结果为 `candidates`、`no_match` 或 `failed`。`PUT /api/materials/places/choice` 另传本次候选 `place_id` 确认，传 `null` 撤销。选择仅保存在当前分析的内存记录中。
-
-`POST /api/materials/supplement` 接收分析返回的 `analysis_id` 和整数 `max_searches`（0–3）。当前进程最多保存 100 份分析，有效期 15 分钟。未知、过期或并发执行返回 409。首次执行的预算和结果对该分析生效，重发返回已有结果。响应含 `search_calls`、逐查询的 `queries`（策略、状态、候选及原因）、原始 `unresolved_gaps` 和 `verified: false`。
+# 本地 API 契约
 
 仅供本地单用户使用。请求和响应均为 JSON，日期使用 YYYY-MM-DD，
 响应中的活动时间由 jsonable_encoder 输出为 HH:MM:SS（当前业务输入使用分钟精度），
@@ -368,7 +360,17 @@ RouteSnapshot末尾新增可选failure_kind：no_route表示明确无可用方�
 
 手机检查只预览；用户确认后以一次SQLite更新合并整个批次，按plan_id更新，未选中资料不删除。网络/校验/本地保存失败保留旧资料。电脑快照更新仅由Web显式选择动作触发，不自动重新查询地图/天气或模型。资料、令牌、二维码不得记录在访问日志中。
 
-# 资料收藏接口（当前工作分支）
+## 资料收藏接口
+
+### 补搜、地点核对与草案保存
+
+`POST /api/materials/draft` 接收 `analysis_id`，按当前分析提供的确认地点和资料生成一次草案。结果包含新 `plan_id`、`itinerary`、按日和活动位置排列的 `citations`、仅包含已引用编号的 `sources` 及 `unresolved_gaps`。分析过期或正在生成返回 409，缺少确认地点或资料返回 422，模型失败或输出校验失败返回 502。
+
+使用 `POST /api/plans/{plan_id}/save` 显式保存草案，保存暂时失败返回 503，可用同一 ID 重试。保存后 `GET /api/plans/{plan_id}` 在 `itinerary.material_snapshot` 返回生成时引用的来源、活动和未解决缺口。旧行程该字段为 `null`。快照与当前关联资料独立，修改收藏或编辑行程后仍保留生成时记录。
+
+`POST /api/materials/places` 接收 `analysis_id`、`keyword`。地名必须出现在本次采用片段或旅行偏好中，按分析的目的地查询高德。同一分析最多查询三个不同地名，重复查询返回缓存。结果为 `candidates`、`no_match` 或 `failed`。`PUT /api/materials/places/choice` 另传本次候选 `place_id` 确认，传 `null` 撤销。选择仅保存在当前分析的内存记录中。
+
+`POST /api/materials/supplement` 接收分析返回的 `analysis_id` 和整数 `max_searches`（0–3）。当前进程最多保存 100 份分析，有效期 15 分钟。未知、过期或并发执行返回 409。首次执行的预算和结果对该分析生效，重发返回已有结果。响应含 `search_calls`、逐查询的 `queries`（策略、状态、候选及原因）、原始 `unresolved_gaps` 和 `verified: false`。
 
 ### 显式资料检索
 
