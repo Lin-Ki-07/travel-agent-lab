@@ -36,7 +36,7 @@ export default function MaterialPlans({ materialId, plans }: { materialId: strin
       {plans.map(plan => <label key={plan.plan_id}><input type="checkbox" disabled={busy} checked={linked.includes(plan.plan_id)} onChange={event => void toggle(plan.plan_id, event.target.checked)} />
         <span>{plan.destination}<small>{plan.start_date} · {plan.days} 天</small></span></label>)}
       {!plans.length && <p>先在“我的旅程”中保存一份行程，再来关联资料。</p>}
-      <small>关联不会自动读取或改动行程；取消关联会保留原资料。资料优先规划尚未接入。</small>
+      <small>关联后可在旅程页分析资料并生成草案。取消关联会保留原资料。</small>
     </>}{error && <div role="alert" className="ml-error">{error} <button disabled={loading || busy} onClick={() => { setLoading(true); setError(''); setRevision(current => current + 1) }}>重试读取</button></div>}
   </section>
 }
