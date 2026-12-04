@@ -2,6 +2,7 @@ import type { CreatePlanResponse, EditDayRequest } from './api'
 import ItineraryView from './ItineraryView'
 import EvidenceView from './EvidenceView'
 import PlanMaterials from './PlanMaterials'
+import MaterialCitations from './MaterialCitations'
 
 export interface PlanDetailsProps {
   plan: CreatePlanResponse
@@ -16,10 +17,12 @@ export interface PlanDetailsProps {
   replanningRoutes: boolean
   onReplanRoutes: () => void
   onSave: () => void
+  onMaterialDraftSaved: () => Promise<void>
   onEditDay: (dayNumber: number, body: EditDayRequest) => Promise<void>
 }
 
-export default function PlanDetails({ plan, notice, isSaved, saving, savingEdit, onSave, onEditDay, completingRoutes, onCompleteRoutes, replanningRoutes, onReplanRoutes, selectedDayIndex, onDayIndexChange }: PlanDetailsProps) {
+export default function PlanDetails({ plan, notice, isSaved, saving, savingEdit, onSave, onMaterialDraftSaved, onEditDay, completingRoutes, onCompleteRoutes, replanningRoutes, onReplanRoutes, selectedDayIndex, onDayIndexChange }: PlanDetailsProps) {
+  const snapshot = plan.itinerary.material_snapshot
   return (
     <div className="plan-details">
             <header className="trip-details-header">
@@ -52,7 +55,15 @@ export default function PlanDetails({ plan, notice, isSaved, saving, savingEdit,
               replanningRoutes={replanningRoutes}
               onReplanRoutes={onReplanRoutes}
             />
-            {isSaved && <PlanMaterials key={`${plan.plan_id}:${JSON.stringify(plan.itinerary.request)}`} planId={plan.plan_id} trip={plan.itinerary.request} />}
+            {snapshot && <section className="plan-materials" aria-label="生成时的资料引用">
+              <h3>生成时的资料引用</h3>
+              <p>以下活动与来源来自生成时的草案。预约、开放时间和票价仍需核实。</p>
+              <ul>{snapshot.activities.map((activity, index) => <li key={index}>
+                {activity.date} {activity.start_time.slice(0, 5)} · {activity.place} · {activity.description}
+                <MaterialCitations ids={activity.citation_ids} sources={snapshot.sources} />
+              </li>)}</ul>
+            </section>}
+            {isSaved && <PlanMaterials key={`${plan.plan_id}:${JSON.stringify(plan.itinerary.request)}`} planId={plan.plan_id} trip={plan.itinerary.request} onSaved={onMaterialDraftSaved} />}
             <EvidenceView evidence={plan.itinerary.web_evidence ?? ''} />
     </div>
   )

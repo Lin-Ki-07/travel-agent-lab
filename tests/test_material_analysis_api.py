@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 import unittest
@@ -6,9 +7,11 @@ from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 import api
+from core import trip_store
 from core import material_store as store
 from core.exceptions import LLMError
 from core.model_usage import purpose, UsageRecordingError
+from core.trip_models import Place
 
 
 class MaterialAnalysisApiTests(unittest.TestCase):
@@ -75,6 +78,132 @@ class MaterialAnalysisApiTests(unittest.TestCase):
         self.assertEqual(len(response.headers['X-Request-ID']), 32)
         self.assertEqual(store.list_materials(self.db), before)
         self.assertEqual({m['id']: store.material_plan_ids(m['id'], self.db) for m in before}, links)
+
+    def test_supplement_is_explicit_scoped_and_cached(self):
+        self.save('海边散步')
+        before = store.list_materials(self.db)
+        url = '/api/materials/supplement'
+        with patch.object(api, 'search_material_candidates') as search:
+            analysis = self.post().json()
+            payload = dict(analysis_id=analysis['analysis_id'], max_searches=1)
+            search.assert_not_called()
+            self.assertEqual(self.client.post(url, json=payload | {'gaps': []}).status_code, 422)
+            self.assertEqual(self.client.post(url, json=payload | {'max_searches': True}).status_code, 422)
+            def overlapping(query):
+                self.assertEqual(self.client.post(url, json=payload).status_code, 409)
+                return [dict(title='旅行笔记', url='https://example.org/a', content='候选体验')]
+            search.side_effect = overlapping
+            first = self.client.post(url, json=payload).json()
+            self.assertEqual(first['queries'][0]['status'], 'candidates')
+            self.assertEqual(first['unresolved_gaps'], analysis['gaps'])
+            self.assertEqual(self.client.post(url, json=payload).json(), first)
+            with patch.object(api, 'monotonic', return_value=float('inf')):
+                self.assertEqual(self.client.post(url, json=payload).status_code, 409)
+            self.assertEqual(self.client.post(url, json=payload | {'analysis_id': 'unknown'}).status_code, 409)
+            search.assert_called_once()
+        self.assertEqual(self.model.generate.call_count, 1)
+        self.assertEqual(store.list_materials(self.db), before)
+
+    def test_place_lookup_requires_scoped_keyword_and_explicit_choice(self):
+        self.save('海滨公园')
+        self.save('未关联公园', plan='b')
+        before = store.list_materials(self.db)
+        places = [Place(id_, '海滨公园', address, 36, 120, 'amap', datetime.now(timezone.utc))
+                  for id_, address in [('a', '东区'), ('b', '西区')]]
+        with patch.object(api, 'search_amap_places', side_effect=[
+            [*places, places[1]], [], RuntimeError('private map failure'),
+        ]) as search:
+            analysis = self.post(trip=self.body['trip'] | {'preferences': '必去博物馆,老街,山顶'}).json()
+            search.assert_not_called()
+            base = dict(analysis_id=analysis['analysis_id'])
+            url = '/api/materials/places'
+            choice = url + '/choice'
+            query = base | {'keyword': '海滨公园'}
+            self.assertEqual(self.client.post(url, json=base | {'keyword': '未关联公园'}).status_code, 422)
+            self.assertEqual(self.client.put(choice, json=query | {'place_id': 'b'}).status_code, 409)
+            response = self.client.post(url, json=query)
+            self.assertEqual([p['place_id'] for p in response.json()['candidates']], ['a', 'b'])
+            self.assertEqual(self.client.post(url, json=query).json(), response.json())
+            search.assert_called_once_with('青岛', '海滨公园')
+            self.assertEqual(self.client.put(choice, json=query | {'place_id': 'forged'}).status_code, 422)
+            self.assertEqual(self.client.put(choice, json=query | {'place_id': 'b'}).json()['place']['address'], '西区')
+            self.assertIsNone(self.client.put(choice, json=query | {'place_id': None}).json()['place'])
+            self.assertEqual(self.client.post(url, json=base | {'keyword': '博物馆'}).json()['status'], 'no_match')
+            failure = self.client.post(url, json=base | {'keyword': '老街'})
+            self.assertEqual(failure.json(), {'status': 'failed', 'candidates': []})
+            self.assertEqual(self.client.post(url, json=base | {'keyword': '山顶'}).status_code, 409)
+            self.assertEqual(search.call_count, 3)
+            with patch.object(api, 'monotonic', return_value=float('inf')):
+                self.assertEqual(self.client.put(choice, json=query | {'place_id': 'b'}).status_code, 409)
+        self.assertEqual(self.model.generate.call_count, 1)
+        self.assertEqual(store.list_materials(self.db), before)
+
+    def test_material_draft_checks_required_places_and_original_citations(self):
+        item = self.save('博物馆展出陶瓷，旁边有公园')
+        self.body['trip'].update(days='1', preferences='必去博物馆')
+        analysis = self.post().json()
+        base = dict(analysis_id=analysis['analysis_id'])
+        endpoint = '/api/materials/draft'
+        place = Place('museum', '博物馆', '东区', 36, 120, 'amap', datetime.now(timezone.utc))
+        park = Place('park', '公园', '东区', 36, 120, 'amap', place.queried_at)
+        self.model.reset_mock()
+        self.assertEqual(self.client.post(endpoint, json=base).status_code, 422)
+        self.model.generate.assert_not_called()
+        query = base | {'keyword': '博物馆'}
+        with patch.object(api, 'search_amap_places', side_effect=[[place], [park]]):
+            self.client.post('/api/materials/places', json=query)
+            self.client.post('/api/materials/places', json=base | {'keyword': '公园'})
+        self.client.put('/api/materials/places/choice', json=query | {'place_id': 'museum'})
+        self.client.put('/api/materials/places/choice', json=base | {'keyword': '公园', 'place_id': 'park'})
+        with patch.object(api, 'search_material_candidates', return_value=[
+            dict(title='补搜体验', url='https://example.org/a', content='参观展厅'),
+        ]):
+            self.client.post('/api/materials/supplement', json=base | {'max_searches': 1})
+        before = dict(api.generated_plans)
+
+        def answer(place_id, ids):
+            def model_response(messages, system_prompt):
+                self.assertEqual(purpose.get(), 'material_draft')
+                payload = json.loads(messages[0].content)
+                self.assertEqual(payload['required_place_ids'], ['museum'])
+                self.assertEqual(payload['sources']['S1']['material_id'], item['id'])
+                return json.dumps(dict(daily_plans=[dict(plan_date='2026-12-10',
+                    activities=[dict(place_id=place_id, description='看陶瓷展',
+                                     start_time='09:00', end_time='10:00', citation_ids=ids)],
+                    estimated_cost_cny=None, cost_basis=None)], estimated_total_cny=None))
+            return model_response
+
+        for place_id, ids in [('museum', ['fake']), ('park', ['S1']), ('museum', [])]:
+            self.model.generate.side_effect = answer(place_id, ids)
+            self.assertEqual(self.client.post(endpoint, json=base).status_code, 502)
+        self.model.generate.side_effect = answer('museum', ['S1', 'S2', 'S1'])
+        result = self.client.post(endpoint, json=base).json()
+        self.assertEqual(result['citations'], [[['S1', 'S2']]])
+        self.assertEqual(result['sources']['S1']['text'], '博物馆展出陶瓷，旁边有公园')
+        self.assertEqual(result['sources']['S2']['kind'], 'search')
+        self.assertEqual(result['unresolved_gaps'], analysis['gaps'])
+        self.assertEqual(self.model.generate.call_count, 4)
+        plan_id = result['plan_id']
+        self.addCleanup(api.generated_plans.pop, plan_id, None)
+        self.assertEqual(set(api.generated_plans) - set(before), {plan_id})
+        trip_db = self.db.with_name('trips.db')
+        save = lambda id_, itinerary: trip_store.save_itinerary(id_, itinerary, trip_db)
+        load = lambda id_: trip_store.load_itinerary(id_, trip_db)
+        with patch.object(api, 'save_itinerary', side_effect=save) as writer, patch.object(api, 'load_itinerary', side_effect=load):
+            self.assertEqual(self.client.get(f'/api/plans/{plan_id}').status_code, 404)
+            writer.side_effect = OSError('private path')
+            self.assertEqual(self.client.post(f'/api/plans/{plan_id}/save').json(),
+                             {'detail': '暂时无法保存行程，请重试'})
+            writer.side_effect = save
+            for _ in range(2):
+                self.assertTrue(self.client.post(f'/api/plans/{plan_id}/save').json()['saved'])
+            store.save_material(dict(title='已修改收藏', content='替换的正文'), item['id'], self.db)
+            api.generated_plans.pop(plan_id)
+            reopened = self.client.get(f'/api/plans/{plan_id}').json()['itinerary']
+            self.assertEqual(reopened['material_snapshot'], result['itinerary']['material_snapshot'])
+            self.assertEqual(len(trip_store.list_saved_plans(trip_db)), 1)
+            self.assertIsNone(load('a'))
+        self.assertEqual(self.model.generate.call_count, 4)
 
     def test_empty_unread_zero_budget_and_oversize_input_never_create_client(self):
         self.assertEqual(self.post().json()['count']['independent_count'], 0)

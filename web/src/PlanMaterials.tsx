@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { getPlanMaterials, analyzePlanMaterials } from './materialApi'
-import type { Material, MaterialAnalysisResult } from './materialApi'
+import { getPlanMaterials, analyzePlanMaterials, supplementPlanMaterials, draftMaterialPlan } from './materialApi'
+import type { Material, MaterialAnalysisResult, MaterialSupplementResult, MaterialDraft } from './materialApi'
 import type { Itinerary } from './types'
 import './PlanMaterials.css'
+import MaterialPlaces from './MaterialPlaces'
+import MaterialCitations from './MaterialCitations'
+import { savePlan } from './api'
 
 const reasons: Record<string, string> = {
   unread: '未读取，请先在资料库读取', read_failed: '读取失败，请先重试读取',
@@ -28,7 +31,45 @@ const gapLabels: Record<string, string> = {
   place_ambiguity: '地点含糊或同名，需核对真实地点',
 }
 
-export default function PlanMaterials({ planId, trip }: { planId: string; trip: Itinerary['request'] }) {
+function DraftPreview({ draft, onSaved }: { draft: MaterialDraft; onSaved: () => Promise<void> }) {
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
+  async function saveDraft() {
+    if (saving || saved) return
+    setSaving(true)
+    setError('')
+    try {
+      await savePlan(draft.plan_id)
+      setSaved(true)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '保存草案失败')
+      return
+    } finally {
+      setSaving(false)
+    }
+    await onSaved().catch(() => setError('列表暂未更新，刷新页面后可重新打开。'))
+  }
+  return <section aria-label="资料规划草案">
+    <h4>行程草案</h4>
+    <button type="button" disabled={saving || saved} onClick={saveDraft}>
+      {saved ? '已保存为新旅程' : saving ? '正在保存草案…' : '保存为新旅程'}
+    </button>
+    {error && <p role="alert">{error}</p>}
+    <p>预约、开放时间和票价须以官方核实为准。相关安排暂作备选。</p>
+    {draft.itinerary.daily_plans.map((day, index) => <div key={day.plan_date}>
+      <h5>{day.plan_date}</h5>
+      <ul>{day.activities.map((activity, position) => <li key={position}>
+        {activity.start_time.slice(0, 5)}–{activity.end_time.slice(0, 5)} · {draft.itinerary.places.find(p => p.place_id === activity.place_id)?.name} · {activity.description}
+        <MaterialCitations ids={draft.citations[index][position]} sources={draft.sources} />
+      </li>)}</ul>
+    </div>)}
+  </section>
+}
+
+export default function PlanMaterials({ planId, trip, onSaved }: {
+  planId: string; trip: Itinerary['request']; onSaved: () => Promise<void>
+}) {
   const [items, setItems] = useState<Material[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -36,6 +77,13 @@ export default function PlanMaterials({ planId, trip }: { planId: string; trip: 
   const [retrieving, setRetrieving] = useState(false)
   const [retrievalError, setRetrievalError] = useState('')
   const [result, setResult] = useState<MaterialAnalysisResult | null>(null)
+  const [supplement, setSupplement] = useState<MaterialSupplementResult | null>(null)
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const [draft, setDraft] = useState<MaterialDraft | null>(null)
+  const [drafting, setDrafting] = useState(false)
+  const [draftError, setDraftError] = useState('')
+  const searchSubmitting = useRef(false)
   const sequence = useRef(0)
   const submitting = useRef(false)
   useEffect(() => () => { sequence.current += 1 }, [])
@@ -52,12 +100,16 @@ export default function PlanMaterials({ planId, trip }: { planId: string; trip: 
     sequence.current += 1; submitting.current = false
     setRetrieving(false); setResult(null); setRetrievalError('')
     setLoading(true); setError(''); setRevision(value => value + 1)
+    setSupplement(null); setSearchError(''); setSearching(false); searchSubmitting.current = false
+    setDraft(null); setDraftError(''); setDrafting(false)
   }
   async function retrieve() {
     if (submitting.current) return
     submitting.current = true
     const current = ++sequence.current
     setRetrieving(true); setRetrievalError(''); setResult(null)
+    setSupplement(null); setSearchError(''); setSearching(false); searchSubmitting.current = false
+    setDraft(null); setDraftError(''); setDrafting(false)
     try {
       const response = await analyzePlanMaterials(planId, {
         destination: trip.destination, start_date: trip.start_date, days: String(trip.days),
@@ -71,12 +123,40 @@ export default function PlanMaterials({ planId, trip }: { planId: string; trip: 
       if (sequence.current === current) { submitting.current = false; setRetrieving(false) }
     }
   }
+  async function searchGaps() {
+    if (!result || searchSubmitting.current || supplement) return
+    searchSubmitting.current = true
+    const current = sequence.current
+    setSearching(true); setSearchError('')
+    try {
+      const response = await supplementPlanMaterials(result.analysis_id)
+      if (sequence.current === current) setSupplement(response)
+    } catch (caught) {
+      if (sequence.current === current) setSearchError(caught instanceof Error ? caught.message : '补搜失败')
+    } finally {
+      if (sequence.current === current) { setSearching(false); searchSubmitting.current = false }
+    }
+  }
   const title = (id: string) => items.find(material => material.id === id)?.title ?? '资料'
+  async function generateDraft() {
+    if (!result || drafting) return
+    const current = sequence.current
+    setDraftError('')
+    setDrafting(true)
+    try {
+      const response = await draftMaterialPlan(result.analysis_id)
+      if (sequence.current === current) setDraft(response)
+    } catch (caught) {
+      if (sequence.current === current) setDraftError(caught instanceof Error ? caught.message : '草案生成失败')
+    } finally {
+      if (sequence.current === current) setDrafting(false)
+    }
+  }
   const retrieval = result?.retrieval
   return <section className="plan-materials" aria-label="旅程关联资料">
     <header><h3>关联资料</h3><button type="button" disabled={loading} onClick={refresh}>刷新资料</button></header>
-    <p className="muted">资料尚未用于生成行程。请到资料库管理关联或读取资料。</p>
-    <button type="button" disabled={loading || !!error || !items.length || retrieving} onClick={retrieve}>
+    <p className="muted">请到资料库管理关联或读取资料。</p>
+    <button type="button" disabled={loading || !!error || retrieving || searching} onClick={retrieve}>
       {retrieving ? '正在分析…' : '分析关联资料'}
     </button>
     <p className="muted">点击后调用模型，可能产生费用；每次最多判断3份已读取资料、3对关系及1次需求覆盖，长文可能跳过。分析不修改行程。</p>
@@ -95,7 +175,30 @@ export default function PlanMaterials({ planId, trip }: { planId: string; trip: 
           </blockquote>)}
         </li>)}</ul> : <p>本次未识别出上述缺口，仍不代表资料完整或事实已核实。</p>}
         {result.coverage.reason && <p>{reasons[result.coverage.reason] ?? '覆盖尚未完成判断'}</p>}
-        <p className="muted">缺口基于本次采用片段，尚未执行补搜或地点核对。</p>
+        <p className="muted">缺口基于本次采用片段；补搜结果仍需核实。</p>
+        {result.gaps.some(gap => ['insufficient_materials', 'relation_unresolved', 'relation_conflict', 'need_missing', 'need_uncertain', 'key_fact', 'conflict'].includes(gap.kind)) && <>
+          <button type="button" disabled={searching || !!supplement} onClick={searchGaps}>
+            {searching ? '正在补搜…' : supplement ? '本次补搜已结束' : '按缺口补搜'}
+          </button>
+          <p className="muted">点击后最多搜索3次，可能消耗Tavily额度；优先查关键事实，不重新调用分析模型。同次分析不重复搜索，重试请重新分析。</p>
+        </>}
+        {searchError && <p role="alert">{searchError}</p>}
+        {supplement && <div aria-label="缺口补搜结果">
+          <h4>补搜候选资料</h4>
+          <p>搜索摘要尚未核实，不计入有效独立资料数；原缺口仍保留，未修改行程。</p>
+          {supplement.queries.length === 0 && <p>本次没有可执行的补搜查询，请先处理待判断项。</p>}
+          {supplement.queries.map((query, index) => <div key={index}>
+            <h4>{query.query}</h4>
+            <p>{query.strategy === 'official_priority' ? '优先寻找官方资料，需核对来源身份' : '优先寻找旅行体验资料'}</p>
+            {query.status === 'failed' && <p>搜索失败，保留已有资料和缺口；关键事实仍待核实。</p>}
+            {query.status === 'empty' && <p>未找到可引用结果，需补充资料或重新分析后重试。</p>}
+            {query.status === 'not_run' && <p>{query.reason === 'search_limit' ? '达到本次搜索上限，尚未查询。' : '前次搜索失败，本项未执行。'}</p>}
+            {query.results.map(candidate => <div key={candidate.url}>
+              <a href={candidate.url} target="_blank" rel="noopener noreferrer">{candidate.title}</a>
+              <blockquote className="plan-material-text">{candidate.text}</blockquote>
+            </div>)}
+          </div>)}
+        </div>}
         {result.coverage.requirements.length > 0 && <details><summary>查看逐项需求依据</summary>
           {result.coverage.requirements.map((need, index) => <div key={index}>
             <h4>{need.need}：{{ supported: '有相关依据', missing: '缺少依据', uncertain: '待判断' }[need.status]}</h4>
@@ -112,6 +215,14 @@ export default function PlanMaterials({ planId, trip }: { planId: string; trip: 
         <blockquote className="plan-material-text">{snippet.text}</blockquote>
         {/^https?:\/\//i.test(snippet.source_url) && <a href={snippet.source_url} target="_blank" rel="noopener noreferrer">查看原始来源</a>}
       </div>) : <p>本次未取得可用相关片段。</p>}
+      {(retrieval.snippets.length > 0 || trip.preferences.length > 0) &&
+        <MaterialPlaces key={result.analysis_id} analysisId={result.analysis_id} city={trip.destination} preferences={trip.preferences} />}
+      <button type="button" disabled={drafting || searching} onClick={generateDraft}>
+        {drafting ? '正在生成草案…' : '用本次资料生成草案'}
+      </button>
+      <p className="muted">先确认规划地点。生成会调用模型，可能产生费用。草案在当前页面预览。</p>
+      {draftError && <p role="alert">{draftError}</p>}
+      {draft && <DraftPreview key={draft.plan_id} draft={draft} onSaved={onSaved} />}
       {retrieval.excluded.length > 0 && <><h4>未采用资料</h4><ul>{retrieval.excluded.map(item => <li key={item.material_id}>
         {title(item.material_id)}：{reasons[item.reason] ?? '本次未采用，请刷新后重试'}
       </li>)}</ul></>}

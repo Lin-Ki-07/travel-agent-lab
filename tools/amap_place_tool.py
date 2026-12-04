@@ -47,6 +47,8 @@ def search_amap_places(
     except (requests.RequestException, ValueError) as exc:
         raise RuntimeError("高德地点请求或响应解析失败") from exc
 
+    if not isinstance(data, dict):
+        raise RuntimeError("高德地点响应格式无效")
     if data.get("status") != "1":
         info = data.get("info") or "未知错误"
         raise RuntimeError(f"高德地点搜索失败：{info}")

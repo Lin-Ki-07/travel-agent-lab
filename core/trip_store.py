@@ -125,6 +125,7 @@ def load_itinerary(
         validated,
         generated_at=datetime.fromisoformat(data["generated_at"]),
         web_evidence=data.get("web_evidence", ""),
+        material_snapshot=data.get("material_snapshot"),
     )
 
 def list_saved_plans(db_path: Path = DB_PATH) -> list[dict]:

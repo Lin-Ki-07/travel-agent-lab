@@ -524,8 +524,7 @@ export default function App() {
       setSavedIds((prev) => new Set(prev).add(selected.plan_id))
       setNotice({ kind: 'success', text: '行程已保存；刷新页面后可在左侧重新打开。' })
       try {
-        const result = await listSavedPlans()
-        setSavedPlans(result.plans)
+        await refreshSavedPlans()
       } catch {
         setNotice({ kind: 'success', text: '行程已保存；列表暂未刷新，可刷新页面后重新打开。' })
       }
@@ -534,6 +533,11 @@ export default function App() {
     } finally {
       setSaving(false)
     }
+  }
+
+  async function refreshSavedPlans() {
+    const result = await listSavedPlans()
+    setSavedPlans(result.plans)
   }
 
   async function handleCompleteRoutes() {
@@ -784,7 +788,8 @@ export default function App() {
             selectedDayIndex={mapDayIndex} onDayIndexChange={setMapDayIndex}
             completingRoutes={completingRoutes} onCompleteRoutes={handleCompleteRoutes}
             replanningRoutes={replanningRoutes} onReplanRoutes={handleReplanRoutes}
-            saving={saving} savingEdit={savingEdit || completingRoutes || replanningRoutes} onSave={handleSave} onEditDay={handleEditDay} />
+            saving={saving} savingEdit={savingEdit || completingRoutes || replanningRoutes} onSave={handleSave}
+            onMaterialDraftSaved={refreshSavedPlans} onEditDay={handleEditDay} />
         ) : currentChat.generation === 'loading' ? (
           <div className="banner banner-pending" role="status" aria-live="polite">
             旅行计划正在生成中…

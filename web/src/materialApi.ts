@@ -13,6 +13,7 @@ export interface Material {
   updated_at: string
 }
 import type { SavedPlanSummary } from './api'
+import type { Itinerary, MaterialSource } from './types'
 export const getMaterialPlans = (id: string) => request<{ plans: SavedPlanSummary[] }>(`/api/materials/${encodeURIComponent(id)}/plans`)
 export const setMaterialPlan = (id: string, planId: string, linked: boolean) => request<{ plans: SavedPlanSummary[] }>(
   `/api/materials/${encodeURIComponent(id)}/plans/${encodeURIComponent(planId)}`,
@@ -76,6 +77,7 @@ export interface MaterialRelationGroup {
   conflict_pairs: [string, string][]
 }
 export interface MaterialAnalysisResult {
+  analysis_id: string
   retrieval: MaterialRetrievalResult
   pair_batch: { pairs: MaterialPairComparison[]; excluded: MaterialRetrievalResult['excluded']; attempted_calls: number }
   count: {
@@ -94,6 +96,36 @@ export interface MaterialAnalysisResult {
   }
   gaps: { kind: string; need: string; evidence: { material_id: string; quote: string }[] }[]
 }
+export interface MaterialSupplementResult {
+  search_calls: number
+  verified: boolean
+  unresolved_gaps: MaterialAnalysisResult['gaps']
+  queries: { kind: string; query: string; strategy: string; status: string; reason: string | null
+    results: { title: string; url: string; text: string }[] }[]
+}
+export interface MaterialPoi { place_id: string; name: string; address: string; longitude: number; latitude: number }
+export interface MaterialDraft {
+  plan_id: string
+  itinerary: Itinerary
+  citations: string[][][]
+  sources: Record<string, MaterialSource>
+  unresolved_gaps: MaterialAnalysisResult['gaps']
+}
+export const draftMaterialPlan = (analysis_id: string) => request<MaterialDraft>('/api/materials/draft', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ analysis_id }),
+})
+export interface PlaceLookup { status: 'candidates' | 'failed' | 'no_match'; candidates: MaterialPoi[] }
+export const lookupMaterialPlace = (analysis_id: string, keyword: string) => request<PlaceLookup>('/api/materials/places', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ analysis_id, keyword }),
+})
+export const chooseMaterialPlace = (analysis_id: string, keyword: string, place_id: string | null) =>
+  request<{place: MaterialPoi | null}>('/api/materials/places/choice', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ analysis_id, keyword, place_id }),
+  })
+export const supplementPlanMaterials = (analysisId: string) => request<MaterialSupplementResult>('/api/materials/supplement', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ analysis_id: analysisId, max_searches: 3 }),
+})
 export const analyzePlanMaterials = (planId: string, trip: Record<string, string>) =>
   request<MaterialAnalysisResult>('/api/materials/analyze', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },

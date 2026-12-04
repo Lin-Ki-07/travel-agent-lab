@@ -235,6 +235,7 @@ class Itinerary:
     estimated_total_cny: int | None
     generated_at: datetime
     web_evidence: str = ""
+    material_snapshot: dict | None = None
 
     def __post_init__(self) -> None:
         if self.generated_at.tzinfo is None:
