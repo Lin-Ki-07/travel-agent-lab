@@ -1,0 +1,9 @@
+.demo-banner { position: fixed; inset: 0 0 auto; height: 40px; z-index: 100; display: flex; align-items: center; justify-content: center; gap: 24px; background: #202630; color: white; font: 13px system-ui, sans-serif; }
+.demo-banner a { color: #e4e9ef; text-underline-offset: 3px; }
+.static-demo .material-library { top: 40px; height: calc(100dvh - 40px); min-height: 0; }
+.static-demo .ml-rail, .static-demo .ml-folder-shell .ml-sidebar { height: calc(100dvh - 64px); }
+.demo-trip-workspace { position: fixed; inset: 40px 0 0; display: flex; gap: 12px; padding: 12px; background: #f7f8fa; overflow: hidden; }
+.demo-trip-preview { flex: 1; min-width: 0; overflow: auto; border-radius: 16px; background: white; padding: 32px; color: #1c2430; }
+.demo-trip-preview h1 { font-size: 24px; font-weight: 500; }
+.demo-trip-preview p { font-size: 14px; color: #697586; line-height: 1.8; }
+.demo-trip-preview article { padding: 24px; margin: 20px 0; background: #f0f3f7; border-radius: 12px; }

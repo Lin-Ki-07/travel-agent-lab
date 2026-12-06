@@ -29,6 +29,8 @@ jobs:
         working-directory: web
       - run: npm run build -- --base=/travel-agent-lab/
         working-directory: web
+        env:
+          VITE_STATIC_DEMO: 'true'
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

@@ -1,3 +1,5 @@
+import { demoMaterialRequest } from './demoData.ts'
+
 export interface Material {
   id: string
   title: string
@@ -28,6 +30,9 @@ export class DuplicateMaterialError extends Error {
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  if (import.meta.env?.VITE_STATIC_DEMO === 'true') {
+    return demoMaterialRequest<T>(url, init)
+  }
   const response = await fetch(url, init)
   const body = await response.json().catch(() => null)
   if (response.status === 409 && body?.detail?.code === 'duplicate_url' && body.detail.material?.id) throw new DuplicateMaterialError(body.detail.material)

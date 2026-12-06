@@ -29,7 +29,7 @@ Travel Agent Lab 是一个本地单用户旅行规划项目。输入目的地、
 
 [打开静态前端 Demo](https://lin-ki-07.github.io/travel-agent-lab/)
 
-首次部署完成后入口可用。GitHub Pages 展示前端界面，收藏读取、保存和行程生成等功能需要 FastAPI 后端；完整操作请按下方说明在本地运行。当前静态站尚未接入预设演示数据。
+GitHub Pages 提供静态界面演示，内置三份虚构收藏、文件夹和青岛三日行程概览，可体验侧栏、搜索筛选、资料选择和独立滚动。页面标明示例数据，保存、读取和关联操作会提示本地运行方式。真实地图、行程生成及数据保存请按下方说明启动本地前后端。
 
 Pages 使用 GitHub Actions 部署，工作流为 `.github/workflows/pages.yml`。在仓库 Settings → Pages 中选择 GitHub Actions，提交并推送工作流后，在 Actions 中查看部署状态，也可手动运行该工作流。
 
