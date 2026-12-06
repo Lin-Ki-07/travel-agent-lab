@@ -11,6 +11,7 @@
 }
 
 .ml-rail {
+  box-sizing: border-box;
   width: 64px;
   flex: 0 0 64px;
   align-self: flex-start;
@@ -28,6 +29,7 @@
 }
 
 .ml-rail button {
+  box-sizing: border-box;
   width: 44px;
   height: 44px;
   border: 0;
