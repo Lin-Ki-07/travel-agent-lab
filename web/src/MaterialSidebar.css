@@ -83,7 +83,7 @@
 }
 .ml-sidebar-handle span { width: 4px; height: 36px; border-radius: 2px; background: #a5adb8; }
 .ml-sidebar-handle:hover span, .ml-sidebar-handle:focus-visible span { background: #697586; }
-.material-library .ml-columns { grid-template-columns: minmax(240px, 1fr) minmax(280px, 34%); }
+.material-library .ml-columns { grid-template-columns: minmax(240px, 1fr) minmax(280px, 42%); }
 .material-library .ml-card-copy { flex: 1; }
 
 @media (max-width: 1050px) {
