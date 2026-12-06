@@ -1,6 +1,8 @@
 .material-library {
   display: flex;
-  position: relative;
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
   padding: 12px;
   gap: 4px;
   background: #f7f8fa;
@@ -25,7 +27,6 @@
   color: white;
 }
 
-.ml-rail-brand { font-size: 23px; margin-bottom: 44px; }
 .ml-rail button {
   width: 44px;
   height: 44px;
