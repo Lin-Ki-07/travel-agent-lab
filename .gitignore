@@ -143,6 +143,7 @@ data/
 
 # 版本信息
 docs/
+/CHANGELOG.md
 
 # 本地宣传素材制作：脚本、提示词与候选预览
 /local-artwork/
