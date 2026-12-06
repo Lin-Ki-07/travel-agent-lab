@@ -1,5 +1,6 @@
 // 与后端契约对接：规划、保存、按 plan_id 读取，以及统一的错误解析。
 import type { Activity, Itinerary, MapDay, TransportSegment } from './types'
+import { demoPlanRequest } from './demoData.ts'
 
 
 export interface CreatePlanResponse {
@@ -125,6 +126,9 @@ const FALLBACK_BY_STATUS: Record<number, string> = {
 }
 
 async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
+  if (import.meta.env?.VITE_STATIC_DEMO === 'true') {
+    return demoPlanRequest<T>(url, init)
+  }
   let response: Response
   try {
     response = await fetch(url, init)

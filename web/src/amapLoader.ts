@@ -30,6 +30,7 @@ export interface AmapConfig {
 }
 
 export function readAmapConfig(): AmapConfig | null {
+  if (import.meta.env.VITE_STATIC_DEMO === 'true') return null
   const key = import.meta.env.VITE_AMAP_JS_KEY?.trim()
   if (!key || key.startsWith('填写')) return null
   const securityCode = import.meta.env.VITE_AMAP_SECURITY_CODE?.trim()

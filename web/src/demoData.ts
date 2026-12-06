@@ -1,4 +1,5 @@
 import type { Material } from './materialApi'
+import type { CreatePlanResponse } from './api'
 
 export const demoPlans = [{ plan_id: 'demo-qingdao', destination: '青岛', start_date: '2026-12-10', days: 3, generated_at: '2026-12-06T00:00:00Z', saved_at: '2026-12-06T00:00:00Z' }]
 
@@ -23,6 +24,31 @@ export function demoMaterialRequest<T>(url: string, init?: RequestInit): T {
   }
   if (url === '/api/materials') return { materials } as T
   if (url === '/api/materials/folders') return { folders: [{ id: 'qingdao', name: '青岛攻略' }] } as T
+  if (url === '/api/materials/plans/demo-qingdao') return { materials: [materials[0]] } as T
   if (/^\/api\/materials\/[^/]+\/plans$/.test(url)) return { plans: url.includes('/coast/') ? demoPlans : [] } as T
+  throw new Error('此操作需要本地后端，静态演示暂不提供。')
+}
+
+export function demoPlanRequest<T>(url: string, init?: RequestInit): T {
+  if (init?.method && init.method !== 'GET') throw new Error('静态演示仅供浏览，生成和保存行程请在本地运行项目。')
+  if (url === '/api/plans') return { plans: demoPlans } as T
+  if (url === '/api/preferences') return { preferences: [] } as T
+  if (url === '/api/plans/demo-qingdao') {
+    const plan: CreatePlanResponse = {
+      plan_id: 'demo-qingdao', map_days: [],
+      itinerary: {
+        request: { destination: '青岛', start_date: '2026-12-10', days: 3, travelers: 1, budget_cny: null, preferences: ['轻松散步', '室内备选'] },
+        places: [{ place_id: 'demo-coast', name: '海边散步区域（示例）', address: '具体地点待核对', latitude: 36.05, longitude: 120.35, source: '演示数据', queried_at: '2026-12-06T00:00:00Z' }],
+        daily_plans: [1, 2, 3].map(day => ({
+          day_number: day, plan_date: `2026-12-${day + 9}`,
+          weather: { forecast_date: `2026-12-${day + 9}`, condition: null, min_temp_c: null, max_temp_c: null, available: false, source: '演示数据', queried_at: '2026-12-06T00:00:00Z' },
+          activities: [{ place_id: 'demo-coast', description: ['海边散步，留出休息时间', '街区漫步，室内参观出发前核对', '自由活动，轻松结束旅程'][day - 1], start_time: '10:00:00', end_time: '12:00:00' }],
+          transport_segments: [], estimated_cost_cny: null, cost_basis: null,
+        })),
+        estimated_total_cny: null, generated_at: '2026-12-06T00:00:00Z', web_evidence: '',
+      },
+    }
+    return plan as T
+  }
   throw new Error('此操作需要本地后端，静态演示暂不提供。')
 }
