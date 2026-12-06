@@ -145,6 +145,7 @@ export default function MaterialLibrary({ hidden, onTrips, plans }: { hidden: bo
         </main>
         <aside className="ml-details" aria-label="资料详情">
           {selected ? <><div className="ml-detail-top"><span>资料详情</span><button onClick={() => openEditor(selected)}>编辑资料</button></div>
+            <div className="ml-detail-scroll" key={selected.id} tabIndex={0} aria-label="资料详情内容">
             <div className="ml-tags"><span>{selected.url ? '链接资料' : '粘贴文本'}</span><span>{readingId === selected.id ? '读取中…' : readLabel(selected)}</span></div>
             <h2>{selected.title}</h2>
             {selected.url && <section><h3>原始链接</h3><a href={selected.url} target="_blank" rel="noopener noreferrer">{source(selected)} ↗</a></section>}
@@ -156,6 +157,7 @@ export default function MaterialLibrary({ hidden, onTrips, plans }: { hidden: bo
               <p>{selected.content ? '点击后读取你粘贴的正文，不调用外部服务。' : '点击后将此链接发送至 Tavily 获取网页文本，可能消耗服务额度。'}</p>
               {selected.read_error && <p role="alert">{selected.read_error}</p>}
               <button className="ml-primary" disabled={readingId !== null} onClick={() => void readSelected(selected)}>{readingId === selected.id ? '读取中…' : selected.read_status === 'failed' ? '重试读取' : selected.read_status === 'ready' ? '重新读取' : '读取资料'}</button>
+            </div>
             </div>
           </> : <div className="ml-detail-empty"><h2>给灵感留个位置</h2><p>选择一份资料，在这里查看正文和备注。</p></div>}
         </aside>

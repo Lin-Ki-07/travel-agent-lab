@@ -4,6 +4,8 @@
   padding: 12px;
   gap: 4px;
   background: #f7f8fa;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 .ml-rail {
@@ -41,17 +43,19 @@
   overflow: hidden;
   border-radius: 14px;
   background: #eef1f5;
+  min-height: 0;
 }
 .ml-folder-shell .ml-sidebar {
   width: 248px;
-  min-height: calc(100dvh - 24px);
+  height: calc(100dvh - 24px);
+  min-height: 0;
   padding: 22px;
   background: #eef1f5;
   color: #1c2430;
 }
 .ml-folder-title { font-size: 17px; font-weight: 500; margin: 8px 0 32px; }
 .ml-sidebar .ml-folder-heading { color: #697586; margin: 16px 8px; }
-.ml-sidebar .ml-folders { display: grid; max-height: none; }
+.ml-sidebar .ml-folders { display: grid; max-height: none; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ml-sidebar nav .ml-nav-active { background: #dfe4eb; }
 .ml-sidebar .ml-folder-form input { color: #1c2430; border-color: #abb7c8; }
 .ml-sidebar .ml-folder-form button { background: #202630; }
@@ -63,6 +67,8 @@
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 .ml-header h1 { margin: 0; font-size: 24px; font-weight: 500; }
 .ml-header .ml-primary { margin-left: auto; }
@@ -83,9 +89,24 @@
 }
 .ml-sidebar-handle span { width: 4px; height: 36px; border-radius: 2px; background: #a5adb8; }
 .ml-sidebar-handle:hover span, .ml-sidebar-handle:focus-visible span { background: #697586; }
-.material-library .ml-columns { grid-template-columns: minmax(240px, 1fr) minmax(280px, 42%); }
+.material-library .ml-columns {
+  grid-template-columns: minmax(240px, 1fr) minmax(280px, 42%);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  align-items: stretch;
+}
+.ml-header { flex-shrink: 0; }
+.ml-main { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.ml-main > :not(.ml-list) { flex-shrink: 0; }
+.ml-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; scrollbar-gutter: stable; }
+.ml-details { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.ml-detail-top { flex-shrink: 0; }
+.ml-detail-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.ml-detail-scroll .ml-content { max-height: none; overflow: visible; }
 .material-library .ml-card-copy { flex: 1; }
 
 @media (max-width: 1050px) {
-  .material-library .ml-columns { grid-template-columns: 1fr; }
+  .material-library .ml-columns { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 }
