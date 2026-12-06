@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import './MaterialSidebar.css'
+import WorkspaceNavigation from './WorkspaceNavigation'
 
 const OPEN_WIDTH = 248
 
@@ -50,10 +51,7 @@ export default function MaterialSidebar({ children, onTrips }: { children: React
   }
 
   return <>
-    <nav className="ml-rail" aria-label="工作空间">
-      <button title="我的旅程" aria-label="我的旅程" onClick={onTrips}><img src="/icons/trips.svg" alt="" /></button>
-      <button className="active" title="资料收藏" aria-label="资料收藏" aria-current="page" onClick={() => settle(target.current ? 0 : OPEN_WIDTH)}><img src="/icons/materials.svg" alt="" /></button>
-    </nav>
+    <WorkspaceNavigation active="library" onTrips={onTrips} onLibrary={() => settle(target.current ? 0 : OPEN_WIDTH)} />
     <div className="ml-folder-shell" style={{ width: Math.max(0, width) }}>
       <aside className="ml-sidebar" id="material-folders" inert={width < OPEN_WIDTH / 2} aria-label="资料文件夹">{children}</aside>
     </div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import MaterialLibrary from './MaterialLibrary'
+import WorkspaceNavigation from './WorkspaceNavigation'
 import { runRouteReplan } from './routeReplan'
 import { runRouteCompletion } from './routeCompletion'
 import {
@@ -644,7 +645,7 @@ export default function App() {
     <>
     <MaterialLibrary hidden={workspace !== 'library'} plans={savedPlans} onTrips={() => setWorkspace('trips')} />
     {workspace === 'trips' && <div className="map-workspace">
-      <button className="trip-library-entry" onClick={() => setWorkspace('library')}>资料收藏</button>
+      <WorkspaceNavigation active="trips" onTrips={() => setWorkspace('trips')} onLibrary={() => setWorkspace('library')} />
       <div className="workspace-map" aria-label="背景地图">
         <MapPanel days={selected?.map_days ?? []} places={selected?.itinerary.places} photoBindings={placePhotoCatalog} background selectedDayIndex={mapDayIndex}
           preview={previewTarget ? { target: previewTarget, candidates: previewCandidates, selectedId: activeChoice?.candidateId } : undefined}
