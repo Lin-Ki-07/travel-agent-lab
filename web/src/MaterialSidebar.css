@@ -1,0 +1,91 @@
+.material-library {
+  display: flex;
+  position: relative;
+  padding: 12px;
+  gap: 4px;
+  background: #f7f8fa;
+}
+
+.ml-rail {
+  width: 64px;
+  flex: 0 0 64px;
+  align-self: flex-start;
+  position: sticky;
+  top: 12px;
+  height: calc(100dvh - 24px);
+  border-radius: 16px;
+  background: #15171b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 22px;
+  color: white;
+}
+
+.ml-rail-brand { font-size: 23px; margin-bottom: 44px; }
+.ml-rail button {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+.ml-rail button.active, .ml-rail button:hover { background: #383c43; }
+.ml-rail img { width: 24px; height: 24px; }
+
+.ml-folder-shell {
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #eef1f5;
+}
+.ml-folder-shell .ml-sidebar {
+  width: 248px;
+  min-height: calc(100dvh - 24px);
+  padding: 22px;
+  background: #eef1f5;
+  color: #1c2430;
+}
+.ml-folder-title { font-size: 17px; font-weight: 500; margin: 8px 0 32px; }
+.ml-sidebar .ml-folder-heading { color: #697586; margin: 16px 8px; }
+.ml-sidebar .ml-folders { display: grid; max-height: none; }
+.ml-sidebar nav .ml-nav-active { background: #dfe4eb; }
+.ml-sidebar .ml-folder-form input { color: #1c2430; border-color: #abb7c8; }
+.ml-sidebar .ml-folder-form button { background: #202630; }
+.ml-sidebar .ml-folders button { flex: none; }
+
+.material-library .ml-body {
+  border-radius: 16px;
+  background: white;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.ml-header h1 { margin: 0; font-size: 24px; font-weight: 500; }
+.ml-header .ml-primary { margin-left: auto; }
+.ml-sidebar-handle {
+  position: absolute;
+  left: calc(68px + var(--sidebar-width));
+  top: min(45dvh, 370px);
+  width: 24px;
+  height: 100px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: ew-resize !important;
+  touch-action: none;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+}
+.ml-sidebar-handle span { width: 4px; height: 36px; border-radius: 2px; background: #a5adb8; }
+.ml-sidebar-handle:hover span, .ml-sidebar-handle:focus-visible span { background: #697586; }
+.material-library .ml-columns { grid-template-columns: minmax(240px, 1fr) minmax(280px, 34%); }
+.material-library .ml-card-copy { flex: 1; }
+
+@media (max-width: 1050px) {
+  .material-library .ml-columns { grid-template-columns: 1fr; }
+}

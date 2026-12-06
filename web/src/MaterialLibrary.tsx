@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { DuplicateMaterialError, listMaterials, saveMaterial, listFolders, createFolder, readMaterial, type MaterialFolder, type Material, type MaterialInput } from './materialApi'
 import './MaterialLibrary.css'
 import MaterialPlans from './MaterialPlans'
+import MaterialSidebar from './MaterialSidebar'
 import type { SavedPlanSummary } from './api'
 
 const empty: MaterialInput = { title: '', url: '', content: '', notes: '', folder_id: null }
@@ -110,11 +111,8 @@ export default function MaterialLibrary({ hidden, onTrips, plans }: { hidden: bo
     finally { reading.current = false; setReadingId(null) }
   }
   return <div className="material-library" hidden={hidden}>
-    <aside className="ml-sidebar">
-      <div className="ml-brand"><span>旅</span><div>Travel Agent<small>你的旅行，从这里展开</small></div></div>
-      <p className="ml-label">工作空间</p>
-      <nav aria-label="工作空间"><button onClick={onTrips}>我的旅程 <span>↗</span></button>
-        <button className="ml-nav-active" aria-current="page">资料收藏 <span>{items.length}</span></button></nav>
+    <MaterialSidebar onTrips={onTrips}>
+      <h2 className="ml-folder-title">资料收藏</h2>
       <div className="ml-folder-heading"><span>文件夹</span><button aria-label="新建文件夹" onClick={() => { setFolderForm(current => !current); setFolderError('') }}>＋</button></div>
       {folderForm && <form className="ml-folder-form" onSubmit={event => void addFolder(event)}>
         <input autoFocus aria-label="文件夹名称" placeholder="文件夹名称" maxLength={60} required value={folderName} disabled={folderBusy} onChange={event => setFolderName(event.target.value)} />
@@ -126,21 +124,18 @@ export default function MaterialLibrary({ hidden, onTrips, plans }: { hidden: bo
           <span>{folder.name}</span><small>{items.filter(item => folder.id === 'all' || (folder.id === 'unfiled' ? !item.folder_id : item.folder_id === folder.id)).length}</small>
         </button>)}
       </nav>
-      <div className="ml-sidebar-note"><strong>先收藏，再慢慢出发</strong><p>把偶然心动的地方，<br />留给下一次旅行。</p></div>
-      <footer>本地私人资料库</footer>
-    </aside>
+    </MaterialSidebar>
     <div className="ml-body">
-      <header className="ml-header"><strong>资料收藏</strong><span>保存在本机</span><button className="ml-primary" onClick={() => openEditor()}>＋ 收藏资料</button></header>
+      <header className="ml-header"><h1>资料收藏</h1><button className="ml-primary" onClick={() => openEditor()}>＋ 收藏资料</button></header>
       <div className="ml-columns">
         <main className="ml-main">
-          <h1>把心动，留给下一站。</h1><p className="ml-subtitle">收藏攻略、记下灵感，为下一次旅行慢慢准备。</p>
+          <p className="ml-subtitle">{folderFilter === 'all' ? '全部资料' : folderFilter === 'unfiled' ? '未分类' : folders.find(folder => folder.id === folderFilter)?.name}</p>
           <label className="ml-search"><span aria-hidden="true">⌕</span><input aria-label="搜索标题或备注" placeholder="搜索标题或备注" value={query} onChange={event => setQuery(event.target.value)} /></label>
           <div className="ml-toolbar"><div role="group" aria-label="资料类型">{[['all', '全部资料'], ['link', '链接'], ['text', '文本']].map(([key, label]) => <button key={key} aria-pressed={filter === key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label}</button>)}</div><span>最近修改 ↓</span></div>
           {error && !editor && <div className="ml-error" role="alert">{error} <button onClick={() => void load()}>重试</button></div>}
           {notice && <p className="ml-success" role="status">{notice}</p>}
           {loading ? <p role="status">正在读取收藏…</p> : <div className="ml-list">
-            {visible.map((item, index) => <button key={item.id} className={`ml-card ${selectedId === item.id ? 'selected' : ''}`} onClick={() => setSelectedId(item.id)} aria-pressed={selectedId === item.id}>
-              <span className={`ml-cover cover-${index % 4}`}><b>{item.title.slice(0, 2)}</b><small>{item.url ? 'LINK' : 'NOTE'}</small></span>
+            {visible.map(item => <button key={item.id} className={`ml-card ${selectedId === item.id ? 'selected' : ''}`} onClick={() => setSelectedId(item.id)} aria-pressed={selectedId === item.id}>
               <span className="ml-card-copy"><small>{source(item)} · {new Date(item.updated_at).toLocaleDateString('zh-CN')}</small><strong>{item.title}</strong><span>{item.notes || item.content || item.url}</span></span>
               <span className="ml-state">{readingId === item.id ? '读取中…' : readLabel(item)}</span>
             </button>)}
