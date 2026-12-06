@@ -25,6 +25,14 @@ Travel Agent Lab 是一个本地单用户旅行规划项目。输入目的地、
 
 本地版本标签 **0.12.0** 对应 Web 资料规划的限定桌面验收，覆盖从收藏到后端重启后读回引用的流程。当前 `main` 还包含 **v0.12.1 收藏页改版与体验优化**的阶段成果。桌面验收使用固定的外部服务响应，私人资料的真实端到端流程和长文稳定性仍待验证。
 
+## 在线界面预览
+
+[打开静态前端 Demo](https://lin-ki-07.github.io/travel-agent-lab/)
+
+首次部署完成后入口可用。GitHub Pages 展示前端界面，收藏读取、保存和行程生成等功能需要 FastAPI 后端；完整操作请按下方说明在本地运行。当前静态站尚未接入预设演示数据。
+
+Pages 使用 GitHub Actions 部署，工作流为 `.github/workflows/pages.yml`。在仓库 Settings → Pages 中选择 GitHub Actions，提交并推送工作流后，在 Actions 中查看部署状态，也可手动运行该工作流。
+
 ## 核心能力
 
 ### 用收藏资料规划旅程
