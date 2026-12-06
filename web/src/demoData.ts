@@ -3,6 +3,15 @@ import type { CreatePlanResponse } from './api'
 
 export const demoPlans = [{ plan_id: 'demo-qingdao', destination: '青岛', start_date: '2026-12-10', days: 3, generated_at: '2026-12-06T00:00:00Z', saved_at: '2026-12-06T00:00:00Z' }]
 
+export const demoUsage = {
+  summary: { calls: 2, input_tokens: 1480, output_tokens: 620, unknown_calls: 0, reconciliation_calls: 0 },
+  calls: [
+    { call_id: 'demo-planning', request_id: 'demo-request', purpose: 'planning', requested_model: '示例模型', input_tokens: 1200, output_tokens: 540, duration_ms: 3200, status: 'succeeded', usage_details: null, requires_reconciliation: false },
+    { call_id: 'demo-parse', request_id: 'demo-request', purpose: 'requirement_parse', requested_model: '示例模型', input_tokens: 280, output_tokens: 80, duration_ms: 800, status: 'succeeded', usage_details: null, requires_reconciliation: false },
+  ],
+  truncated: false,
+}
+
 const base: Material = {
   id: 'coast', title: '青岛海边散步灵感', url: '', folder_id: 'qingdao',
   content: '第一天想沿海慢慢走。\n\n从八大关附近开始散步，留出停下来拍照和休息的时间。傍晚选择一处海边看日落，具体路线出发前再核对。\n\n如果遇到大风或下雨，就把室内参观安排提前。',

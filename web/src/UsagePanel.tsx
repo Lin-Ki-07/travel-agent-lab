@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import UsageReceipt from './UsageReceipt'
+import { demoUsage } from './demoData'
 
 interface Call {
   call_id: string; request_id: string; purpose: string; requested_model: string
@@ -25,9 +26,12 @@ export default function UsagePanel({ conversationId, busy }: { conversationId: s
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
-    fetch(`/api/usage/conversations/${encodeURIComponent(conversationId)}`, { signal: controller.signal })
-      .then(async response => { if (!response.ok) throw new Error('用量暂时无法读取'); return response.json() as Promise<Usage> })
-      .then(value => { setUsage(value); setError('') })
+    const result = import.meta.env.VITE_STATIC_DEMO === 'true'
+      ? Promise.resolve(demoUsage)
+      : fetch(`/api/usage/conversations/${encodeURIComponent(conversationId)}`, { signal: controller.signal })
+        .then(async response => { if (!response.ok) throw new Error('用量暂时无法读取'); return response.json() as Promise<Usage> })
+    result
+      .then(value => { if (!controller.signal.aborted) { setUsage(value); setError('') } })
       .catch((reason: unknown) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '读取失败') })
     return () => controller.abort()
   }, [conversationId, open, busy, refresh])
@@ -46,6 +50,7 @@ export default function UsagePanel({ conversationId, busy }: { conversationId: s
     {open && <div className="usage-content">
       <div className="usage-heading"><strong>当前对话用量</strong><div className="usage-heading-actions"><button type="button" onClick={() => setRefresh(value => value + 1)}>刷新</button><button type="button" onClick={() => setReceiptAt(new Date().toLocaleString('zh-CN'))} disabled={!usage || Boolean(error)}>打印小票</button></div></div>
       {error ? <p role="alert">{error}</p> : !usage ? <p>读取中…</p> : <>
+        {import.meta.env.VITE_STATIC_DEMO === 'true' && <p>演示数据 · 以下用量为预设示例。</p>}
         <p>输入 {tokens(usage.summary.input_tokens)} · 输出 {tokens(usage.summary.output_tokens)} Token · {usage.summary.calls} 次调用</p>
         {usage.summary.unknown_calls > 0 && <p>部分用量未知，以上仅合计已知用量。</p>}
         {usage.summary.reconciliation_calls > 0 && <p role="status">有 {usage.summary.reconciliation_calls} 次调用长时间未完成记录，请核对服务商用量后再处理；不要直接按零用量结算。</p>}

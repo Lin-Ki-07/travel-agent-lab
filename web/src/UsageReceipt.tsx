@@ -55,6 +55,7 @@ export default function UsageReceipt({ usage, createdAt, onClose }: { usage: Rec
         <div className="receipt-paper-inner">
           <div className="receipt-mark">✦ TRAVEL AGENT LAB ✦</div>
           <h2>本次对话用量</h2>
+          {import.meta.env.VITE_STATIC_DEMO === 'true' && <p className="receipt-note">演示数据 · 预设用量示例</p>}
           <p className="receipt-date">{createdAt}</p>
           <div className="receipt-rule" />
           <div className="receipt-row"><span>模型调用</span><strong>{summary.calls} 次</strong></div>
